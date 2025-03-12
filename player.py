@@ -29,40 +29,38 @@ class Human:
         """
         validMoves = self.current_board.get_valid_moves(self.color)
         while True:
-            try:
-                move_input = input("Entrez votre coup (ex: 3 A) : ")
-                if move_input[2]=="A":
-                    move_input[2]=1
-                if move_input[2]=="B":
-                    move_input[2]=2
-                if move_input[2]=="C":
-                    move_input[2]=3
-                if move_input[2]=="D":
-                    move_input[2]=4
-                if move_input[2]=="E":
-                    move_input[2]=5
-                if move_input[2]=="F":
-                    move_input[2]=6
-                if move_input[2]=="G":
-                    move_input[2]=7
-                if move_input[2]=="H":
-                    move_input[2]=8
-                move = tuple(map(int, move_input.split()))  # Convertit l'entrée en tuple (ligne, colonne)
-
-                if move in validMoves:
-                    break
-                else:
-                    print("Coup invalide, essayez encore.")
-
+            #move = self.gui.get_mouse_input()
+            try :
+                move_input=input("Enter the move (ex:3A) :")
+                if move_input[1]=="A":
+                    move=move_input[0]+str(1)
+                if move_input[1]=="B":
+                    move=move_input[0]+str(2)
+                if move_input[1]=="C":
+                    move=move_input[0]+str(3)
+                if move_input[1]=="D":
+                    move=move_input[0]+str(4)
+                if move_input[1]=="E":
+                    move=move_input[0]+str(5)
+                if move_input[1]=="F":
+                    move=move_input[0]+str(6)
+                if move_input[1]=="G":
+                    move=move_input[0]+str(7)
+                if move_input[1]=="H":
+                    move=move_input[0]+str(8)
+                move=(int(move[0])-1,int(move[1])-1)
             except ValueError:
-                print("Format incorrect. Entrez deux nombres séparés par un espace.")
-
+                print("Incorrect format")
+            print(validMoves[0])
+            print(move)
+            if move in validMoves:
+                break
+            else:
+                print("Coup invalide, essaye encore")
+            
         self.current_board.apply_move(move, self.color)
         return 0, self.current_board
 
-    
-    
-    
     def get_current_board(self, board):
         self.current_board = board
 
