@@ -1,6 +1,65 @@
 # projectS6
 
 
+############
+# CONFIG.PY#	
+############
+Purpose: Configuration file for the Othello game
+Contents:
+    Defines player colors (BLACK, WHITE)
+    Specifies player types (HUMAN, COMPUTER (tree if we do both trees and CNN), RANDOM, NEURAL (CNN))
+    (Sets game difficulty levels (EASY, MEDIUM, HARD) # for later)
+    Defines the board size (BOARD_SIZE = 8) and initial stone positions
+    UI constants like FPS and WINDOW_TITLE
+
+
+############
+# PLAYER.PY#	
+############
+Purpose: Contains classes for different types of players (Human, Computer, Random, Neural Network)
+
+#It could be great to detail all  the class, here is mine for now:
+CNN_Class(NeuralNetworkPlayer):
+        Uses a trained CNN model to predict the best moves
+        Input: The current board state (8x8 grid) and the player's color
+        Output: The best move predicted by the CNN
+        The CNN evaluates valid moves and selects the one with the highest predicted score
+
+
+
+###########
+# BOARD.PY#	
+###########
+Purpose: Defines the game logic's and rules
+Contents:
+Manages the 8x8 game board
+Handles valid moves, stone placement, etc
+Tracks game state (like valid moves, game end conditions, etc)
+Methods for board manipulation and checks the state of the game
+
+
+##########
+# MAIN.PY#	
+##########
+Purpose: Main module that combines the UI, game logic, AI and computer (tree)
+Contents:
+Initializes the game, players, and UI
+Manages the game loop, alternating turns between players
+Handles human input and AI moves
+Displays the game board
+Announces the winner
+
+
+###########
+# MODEL.PY#	
+###########
+Purpose: Defines the CNN model used by the NeuralNetworkPlayer.
+Details:
+Input: a 8x8x3 tensor representing the board state (There are three boards: one board containing all the ai's token, one containing all the opponent's token, and the last one is for all  the empty spaces (1 for taken, O for free)
+Output: 64 probabilities (1 for each move, the sum of the 64 is one of course)
+
+
+
 
 ## Getting started
 
