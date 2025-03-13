@@ -28,7 +28,6 @@ class Gui:
 
         # colors
         self.BLACK = (0, 0, 0)
-        self.BACKGROUND = (0, 0, 255)
         self.WHITE = (255, 255, 255)
         self.BLUE = (0, 0, 255)
         self.YELLOW = (128, 128, 0)
@@ -37,6 +36,13 @@ class Gui:
         # Utiliser les thèmes depuis config.py
         self.themes = THEMES
         self.current_theme = 'default'
+        
+        # Vérifier que le thème par défaut existe
+        if self.current_theme not in self.themes:
+            print(f"Thème par défaut '{self.current_theme}' non trouvé. Utilisation du premier thème disponible.")
+            self.current_theme = list(self.themes.keys())[0]
+            
+        # Définir la couleur de fond à partir du thème actuel
         self.BACKGROUND = self.themes[self.current_theme]['background']
 
         # display
@@ -46,12 +52,13 @@ class Gui:
         self.SQUARE_SIZE = 70  # Adjust this to match the board size divided by 8
         
         # Center the board on screen
-       # In __init__ method, use consistent variables:
         self.BOARD_POS = ((self.SCREEN_SIZE[0] - self.BOARD_SIZE) // 2, (self.SCREEN_SIZE[1] - self.BOARD_SIZE) // 2)
         # Remove or update self.BOARD to match
         self.BOARD = self.BOARD_POS
         
+        # Créer la fenêtre avec un titre
         self.screen = pygame.display.set_mode(self.SCREEN_SIZE)
+        pygame.display.set_caption("Othello Game")
 
         # Button dimensions
         self.BUTTON_WIDTH = 200
@@ -72,14 +79,24 @@ class Gui:
                 'res', 'fete.bmp')), (self.SCREEN_SIZE[0], self.SCREEN_SIZE[1]))
         except FileNotFoundError:
             print("Warning: fete.bmp not found in res directory")
-            # Create a fallback surface or set to None
-            self.fete_img = None
+            # Create a fallback surface
+            self.fete_img = pygame.Surface(self.SCREEN_SIZE)
+            self.fete_img.fill((0, 0, 100))  # Bleu foncé comme fond de fête
+            
+            # Ajouter quelques cercles colorés pour simuler des confettis
+            for _ in range(50):
+                x = random.randint(0, self.SCREEN_SIZE[0])
+                y = random.randint(0, self.SCREEN_SIZE[1])
+                radius = random.randint(5, 20)
+                color = (random.randint(50, 255), random.randint(50, 255), random.randint(50, 255))
+                pygame.draw.circle(self.fete_img, color, (x, y), radius)
         
         # État des options
         self.show_valid_moves_enabled = False
         
         self.previous_valid_moves = []
         
+        # Charger les images du thème actuel
         self.load_theme_images()
         
         # Création des boutons
@@ -96,6 +113,13 @@ class Gui:
         self.player1_type = HUMAN
         self.player2_type = COMPUTER
         self.difficulty = EASY
+        
+        # Initialiser le fond
+        self.background = pygame.Surface(self.screen.get_size()).convert()
+        self.background.fill(self.BACKGROUND)
+        self.score_size = 50
+        self.score1 = pygame.Surface((self.score_size, self.score_size))
+        self.score2 = pygame.Surface((self.score_size, self.score_size))
 
     def show_menu(self, callback):
         """Affiche le menu principal avec sélection des joueurs et de la difficulté"""
@@ -247,8 +271,8 @@ class Gui:
                     elif event.type == KEYDOWN or event.type == MOUSEBUTTONDOWN:
                         waiting = False
 
-    def create_buttons(self):
-        """Crée les boutons de l'interface"""
+    def create_buttons(self, theme_colors=None):
+        """Crée les boutons de l'interface avec les couleurs du thème actuel"""
         buttons = []
         y_pos = 375
         button_configs = [
@@ -258,7 +282,10 @@ class Gui:
             ("Quit", sys.exit)
         ]
         
-        theme_colors=self.themes[self.current_theme]
+        # Utiliser les couleurs du thème spécifié ou du thème actuel
+        if theme_colors is None:
+            theme_colors = self.themes[self.current_theme]
+            
         button_bg = theme_colors['button_bg']
         button_text = theme_colors['button_text']
         button_hover = theme_colors['button_hover']
@@ -283,6 +310,9 @@ class Gui:
             button['color'] = theme['button_bg']
             button['text_color'] = theme['button_text']
             button['hover_color'] = theme['button_hover']
+        
+        # Recréer les boutons pour appliquer les nouvelles couleurs
+        self.buttons = self.create_buttons()
     
     def draw_buttons(self):
         """Dessine les boutons sur l'écran"""
@@ -337,53 +367,80 @@ class Gui:
         self.game.restart()
         
     def load_theme_images(self):
+        """Charge les images du thème actuel avec gestion d'erreur améliorée"""
         try:
             theme = self.themes[self.current_theme]
+            print(f"Chargement du thème: {self.current_theme}")
             
-            # Create default colored surfaces if images are missing
-            def load_or_create_surface(filename, default_color):
-                # Taille exacte des pièces (avec une petite marge)
-                piece_size = self.SQUARE_SIZE - 8  # 4 pixels de marge de chaque côté
+            # Fonction pour charger une image avec gestion d'erreur
+            def load_or_create_surface(filename, default_color, size=None):
+                if size is None:
+                    # Taille par défaut pour les pièces (légèrement plus petite que la case)
+                    size = (self.SQUARE_SIZE - 8, self.SQUARE_SIZE - 8)
                 
                 try:
-                    return pygame.transform.scale(
-                        pygame.image.load(os.path.join('res', filename)), 
-                        (piece_size, piece_size)
-                    )
-                except FileNotFoundError:
-                    print(f"Image {filename} not found, using default shape")
-                    surface = pygame.Surface((piece_size, piece_size), pygame.SRCALPHA)
+                    # Chemin complet de l'image
+                    image_path = os.path.join('res', filename)
+                    print(f"Tentative de chargement de l'image: {image_path}")
+                    
+                    # Vérifier si le fichier existe
+                    if not os.path.exists(image_path):
+                        print(f"Fichier non trouvé: {image_path}")
+                        raise FileNotFoundError(f"Fichier non trouvé: {image_path}")
+                    
+                    # Charger et redimensionner l'image
+                    image = pygame.image.load(image_path)
+                    return pygame.transform.scale(image, size)
+                    
+                except (pygame.error, FileNotFoundError) as e:
+                    print(f"Erreur lors du chargement de l'image {filename}: {e}")
+                    print(f"Création d'une forme par défaut de couleur {default_color}")
+                    
+                    # Créer une surface par défaut
+                    surface = pygame.Surface(size, pygame.SRCALPHA)
                     surface.fill((0, 0, 0, 0))  # Transparent
+                    
+                    # Dessiner un cercle de la couleur spécifiée
                     pygame.draw.ellipse(surface, default_color, 
-                                     pygame.Rect(0, 0, piece_size, piece_size))
-                    if default_color == (255, 255, 255):  # White piece
+                                     pygame.Rect(0, 0, size[0], size[1]))
+                    
+                    # Ajouter un contour pour les pièces blanches
+                    if default_color == (255, 255, 255):
                         pygame.draw.ellipse(surface, (0, 0, 0), 
-                                         pygame.Rect(0, 0, piece_size, piece_size), 1)  # Black outline
+                                         pygame.Rect(0, 0, size[0], size[1]), 1)
+                    
                     return surface
 
-            # Load or create placeholder images
+            # Charger les images des pièces
             self.black_img = load_or_create_surface(theme['black_piece'], (0, 0, 0))
             self.white_img = load_or_create_surface(theme['white_piece'], (255, 255, 255))
             
             # Indicateur de coup valide (plus petit)
-            tip_size = self.SQUARE_SIZE - 28  # Beaucoup plus petit
-            self.tip_img = pygame.Surface((tip_size, tip_size), pygame.SRCALPHA)
-            self.tip_img.fill((0, 0, 0, 0))  # Transparent
-            pygame.draw.ellipse(self.tip_img, (0, 255, 0, 180), 
-                             pygame.Rect(0, 0, tip_size, tip_size))
+            tip_size = (self.SQUARE_SIZE - 28, self.SQUARE_SIZE - 28)
+            self.tip_img = load_or_create_surface(theme['tip'], (0, 255, 0, 180), tip_size)
             
-            # Load or create board image
+            # Charger l'image du plateau
             try:
-                self.board_img = pygame.transform.scale(
-                    pygame.image.load(os.path.join('res', theme['board'])),
-                    (self.BOARD_SIZE, self.BOARD_SIZE)
-                )
-            except FileNotFoundError:
-                print(f"Board image {theme['board']} not found, using default board")
+                board_path = os.path.join('res', theme['board'])
+                print(f"Tentative de chargement du plateau: {board_path}")
+                
+                if os.path.exists(board_path):
+                    self.board_img = pygame.transform.scale(
+                        pygame.image.load(board_path),
+                        (self.BOARD_SIZE, self.BOARD_SIZE)
+                    )
+                else:
+                    raise FileNotFoundError(f"Image du plateau non trouvée: {board_path}")
+                    
+            except (pygame.error, FileNotFoundError) as e:
+                print(f"Erreur lors du chargement du plateau: {e}")
+                print("Création d'un plateau par défaut")
+                
+                # Créer un plateau par défaut
                 self.board_img = pygame.Surface((self.BOARD_SIZE, self.BOARD_SIZE))
                 self.board_img.fill((40, 120, 80))  # Vert foncé pour le plateau
                 
-                # Dessiner la grille du plateau
+                # Dessiner la grille
                 for i in range(9):
                     # Lignes verticales
                     pygame.draw.line(self.board_img, (0, 0, 0), 
@@ -398,31 +455,33 @@ class Gui:
             self.clear_img = pygame.Surface((self.SQUARE_SIZE, self.SQUARE_SIZE))
             self.clear_img.fill(theme['background'])
             
+            print(f"Chargement du thème {self.current_theme} terminé avec succès")
+            
         except Exception as e:
-            print(f"Erreur lors du chargement des images: {e}")
+            print(f"Erreur critique lors du chargement du thème: {e}")
             # Créer des images par défaut en cas d'erreur
-            piece_size = self.SQUARE_SIZE - 8  # 4 pixels de marge de chaque côté
+            piece_size = (self.SQUARE_SIZE - 8, self.SQUARE_SIZE - 8)
             
             # Pièce noire
-            self.black_img = pygame.Surface((piece_size, piece_size), pygame.SRCALPHA)
+            self.black_img = pygame.Surface(piece_size, pygame.SRCALPHA)
             self.black_img.fill((0, 0, 0, 0))  # Transparent
             pygame.draw.ellipse(self.black_img, (0, 0, 0), 
-                             pygame.Rect(0, 0, piece_size, piece_size))
+                             pygame.Rect(0, 0, piece_size[0], piece_size[1]))
             
             # Pièce blanche
-            self.white_img = pygame.Surface((piece_size, piece_size), pygame.SRCALPHA)
+            self.white_img = pygame.Surface(piece_size, pygame.SRCALPHA)
             self.white_img.fill((0, 0, 0, 0))  # Transparent
             pygame.draw.ellipse(self.white_img, (255, 255, 255), 
-                             pygame.Rect(0, 0, piece_size, piece_size))
+                             pygame.Rect(0, 0, piece_size[0], piece_size[1]))
             pygame.draw.ellipse(self.white_img, (0, 0, 0), 
-                             pygame.Rect(0, 0, piece_size, piece_size), 1)
+                             pygame.Rect(0, 0, piece_size[0], piece_size[1]), 1)
             
-            # Indicateur de coup valide (plus petit)
-            tip_size = self.SQUARE_SIZE - 28
-            self.tip_img = pygame.Surface((tip_size, tip_size), pygame.SRCALPHA)
+            # Indicateur de coup valide
+            tip_size = (self.SQUARE_SIZE - 28, self.SQUARE_SIZE - 28)
+            self.tip_img = pygame.Surface(tip_size, pygame.SRCALPHA)
             self.tip_img.fill((0, 0, 0, 0))  # Transparent
             pygame.draw.ellipse(self.tip_img, (0, 255, 0, 180), 
-                             pygame.Rect(0, 0, tip_size, tip_size))
+                             pygame.Rect(0, 0, tip_size[0], tip_size[1]))
             
             # Plateau par défaut
             self.board_img = pygame.Surface((self.BOARD_SIZE, self.BOARD_SIZE))
@@ -440,41 +499,60 @@ class Gui:
             self.clear_img.fill(self.BACKGROUND)
 
     def change_theme(self):
-        """Change le thème du jeu"""
+        """Change le thème du jeu et met à jour complètement l'interface"""
+        # Sauvegarder l'état actuel du plateau
         board_copy = [row[:] for row in self.board] if hasattr(self, 'board') else None
+        
+        # Changer de thème
         themes = list(self.themes.keys())
         current_index = themes.index(self.current_theme)
         next_index = (current_index + 1) % len(themes)
         self.current_theme = themes[next_index]
         
-        # Mise à jour du thème
+        # Mettre à jour les couleurs de fond et les images
         theme = self.themes[self.current_theme]
         self.BACKGROUND = theme['background']
+        
+        # Recharger les images du thème
         self.load_theme_images()
         
+        # Mettre à jour les couleurs des boutons
         self.update_button_colors(theme)
         
-        self.draw_buttons()
-        
-        # Rafraîchir l'affichage
+        # Recréer complètement le fond
         self.background = pygame.Surface(self.screen.get_size()).convert()
         self.background.fill(self.BACKGROUND)
-        self.score_size = 50
-        self.score1 = pygame.Surface((self.score_size, self.score_size))
-        self.score2 = pygame.Surface((self.score_size, self.score_size))
-        self.screen.blit(self.background, (0, 0), self.background.get_rect())
-        self.screen.blit(self.board_img, self.BOARD_POS, self.board_img.get_rect())
+        self.screen.blit(self.background, (0, 0))
         
+        # Redessiner le plateau
+        self.screen.blit(self.board_img, self.BOARD_POS)
+        
+        # Redessiner les boutons
         self.draw_buttons()
         
-        for i in range(8):
-            for j in range(8):
-                if board_copy[i][j] != 0:
-                    self.put_stone((i,j), board_copy[i][j])
-                    
-        if self.show_valid_moves_enabled:
+        # Redessiner toutes les pièces
+        if board_copy:
+            for i in range(8):
+                for j in range(8):
+                    if board_copy[i][j] != 0:
+                        self.put_stone((i, j), board_copy[i][j])
+        
+        # Réafficher les coups valides si activé
+        if self.show_valid_moves_enabled and self.game:
             valid_moves = self.game.board.get_valid_moves(self.game.now_playing.color)
             self.show_valid_moves(valid_moves)
+        
+        # Mettre à jour les scores si disponibles
+        if hasattr(self, 'blacks') and hasattr(self, 'whites') and hasattr(self, 'current_player_color'):
+            blacks_str = '%02d ' % int(self.blacks)
+            whites_str = '%02d ' % int(self.whites)
+            self.showScore(blacks_str, whites_str, self.current_player_color)
+            self.draw_score_progress_bar(self.blacks, self.whites)
+        
+        # Mettre à jour tout l'écran
+        pygame.display.flip()
+        
+        print(f"Thème changé pour: {self.current_theme}")
 
     def show_game(self):
         """ Game screen. """
@@ -765,6 +843,8 @@ class Gui:
         pygame.display.flip()
 
     def showScore(self, blackStr, whiteStr, current_player_color):
+        """Affiche les scores des joueurs avec les couleurs du thème actuel"""
+        # Couleurs pour les cercles de score
         black_background = self.BLACK
         white_background = self.WHITE
         
@@ -775,6 +855,17 @@ class Gui:
         # Rayon du cercle
         circle_radius = 40
         
+        # Effacer la zone des scores avant de redessiner
+        # Zone du score noir
+        pygame.draw.rect(self.screen, self.BACKGROUND, 
+                       (self.BLACK_LAB_POS[0], self.BLACK_LAB_POS[1], 
+                        circle_radius*2, circle_radius*2))
+        
+        # Zone du score blanc
+        pygame.draw.rect(self.screen, self.BACKGROUND, 
+                       (self.WHITE_LAB_POS[0], self.WHITE_LAB_POS[1], 
+                        circle_radius*2, circle_radius*2))
+        
         # Dessiner les cercles de fond
         pygame.draw.circle(self.screen, black_background, black_circle_center, circle_radius)
         pygame.draw.circle(self.screen, white_background, white_circle_center, circle_radius)
@@ -784,12 +875,18 @@ class Gui:
         text2 = self.scoreFont.render(whiteStr, True, self.BLACK)
         
         # Positionner le texte au centre des cercles
-        black_text_rect = text.get_rect(center=(int(self.BLACK_LAB_POS[0])+45, int(self.BLACK_LAB_POS[1])+40))
-        white_text_rect = text2.get_rect(center=(int(self.WHITE_LAB_POS[0])+45, int(self.WHITE_LAB_POS[1])+40))
+        black_text_rect = text.get_rect(center=black_circle_center)
+        white_text_rect = text2.get_rect(center=white_circle_center)
         
         # Afficher le texte
         self.screen.blit(text, black_text_rect)
         self.screen.blit(text2, white_text_rect)
+        
+        # Mettre à jour uniquement les zones des scores
+        pygame.display.update(pygame.Rect(self.BLACK_LAB_POS[0], self.BLACK_LAB_POS[1], 
+                                        circle_radius*2, circle_radius*2))
+        pygame.display.update(pygame.Rect(self.WHITE_LAB_POS[0], self.WHITE_LAB_POS[1], 
+                                        circle_radius*2, circle_radius*2))
 
     def wait_quit(self):
         # wait user to close window
