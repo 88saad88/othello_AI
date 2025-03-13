@@ -1,0 +1,6 @@
+pygame>=2.0.0
+pygame-menu>=4.2.0
+numpy>=1.19.0
+tensorflow>=2.0.0  # Optionnel, uniquement si vous utilisez le joueur NeuralNetworkPlayer
+speech_recognition>=3.8.1  # Pour la reconnaissance vocale
+word2number>=1.1  # Pour la conversion des mots en nombres
