@@ -3,6 +3,7 @@ Logique du jeu Othello et règles
 """
 from copy import deepcopy
 from config import BLACK, WHITE, EMPTY, BOARD_SIZE, INITIAL_STONES
+import copy
 
 class Board:
     """Gère la logique du jeu et les règles d'Othello"""
@@ -15,6 +16,16 @@ class Board:
         # Placement des pions initiaux
         for (row, col), color in INITIAL_STONES:
             self.board[row][col] = color
+
+    def copy(self):
+        """
+        Create a deep copy of the board
+        Returns:
+            Board: A new board instance with the same state
+        """
+        new_board = Board()
+        new_board.board = copy.deepcopy(self.board)
+        return new_board
     
     def get_valid_moves(self, color):
         """Retourne les coups valides pour la couleur donnée"""

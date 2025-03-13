@@ -4,10 +4,11 @@ Combine l'interface utilisateur avec la logique de jeu et l'IA
 """
 import sys
 import time
+import numpy as np
 from board import Board
 from player import Human, Computer, NeuralNetworkPlayer, RandomPlayer
 from ui.gui_pygame import Gui
-from config import BLACK, WHITE, HUMAN, COMPUTER, NEURAL, DEFAULT_LEVEL
+from config import BLACK, WHITE, HUMAN, COMPUTER, NEURAL, RANDOM, EASY, MEDIUM, HARD, DEFAULT_LEVEL
 
 class Game:
     """Classe principale du jeu Othello"""
@@ -20,16 +21,20 @@ class Game:
         self.player1 = None
         self.player2 = None
         self.now_playing = None
+        self.difficulty = DEFAULT_LEVEL
     
     def start(self):
         """Démarre l'interface du jeu"""
         self.gui.show_menu(self.initialize_game)
     
-    def initialize_game(self, player1_type, player2_type, level=DEFAULT_LEVEL):
+    def initialize_game(self, player1_type, player2_type, difficulty=DEFAULT_LEVEL):
         """Initialise les joueurs et commence la partie"""
+        # Sauvegarder la difficulté
+        self.difficulty = difficulty
+        
         # Créer les joueurs
-        self.player1 = self.create_player(player1_type, BLACK, level)
-        self.player2 = self.create_player(player2_type, WHITE, level)
+        self.player1 = self.create_player(player1_type, BLACK, difficulty)
+        self.player2 = self.create_player(player2_type, WHITE, difficulty)
         
         # Configuration initiale
         self.board = Board()
@@ -41,14 +46,16 @@ class Game:
         # Démarrer la boucle de jeu
         self.run_game_loop()
     
-    def create_player(self, player_type, color, level=DEFAULT_LEVEL):
+    def create_player(self, player_type, color, difficulty=DEFAULT_LEVEL):
         """Crée un joueur selon le type spécifié"""
         if player_type == HUMAN:
             return Human(self.gui, color)
         elif player_type == NEURAL:
             return NeuralNetworkPlayer(color)
         elif player_type == COMPUTER:
-            return Computer(color, level)
+            return Computer(color, difficulty)
+        elif player_type == RANDOM:
+            return RandomPlayer(color)
         else:
             return RandomPlayer(color)
     
@@ -64,6 +71,7 @@ class Game:
             
             # Si aucun coup valide, passer au joueur suivant
             if not valid_moves:
+                self.gui.show_message(f"Aucun coup valide pour le joueur {self.now_playing.color}. Tour passé.")
                 self.switch_player()
                 continue
             

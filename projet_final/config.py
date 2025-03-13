@@ -1,4 +1,3 @@
-
 """
 Configuration globale pour le jeu Othello
 """
@@ -10,9 +9,9 @@ EMPTY = 0
 
 # Types de joueurs
 HUMAN = 0
-COMPUTER = 1  # Basé sur Minimax
-RANDOM = 2
-NEURAL = 3    # Basé sur CNN
+COMPUTER = 1  # Based on Minimax
+RANDOM = 2    # Random player
+NEURAL = 3    # Based on CNN
 
 # Niveaux de difficulté
 EASY = 1
@@ -67,4 +66,3 @@ THEMES = {
         'clear': 'empty_brown.bmp'
     }
 }
-```

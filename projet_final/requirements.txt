@@ -1,0 +1,6 @@
+pygame
+pygame-menu
+numpy
+tensorflow
+speech_recognition
+word2number
