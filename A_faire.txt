@@ -1,0 +1,12 @@
+- Bien gerer les différents themes qui bugs
+- mettre la taille des pions a la taille des cases
+- partie communication à integrer
+- partie audio à améliorer 
+- quand on restart une game retomber sur le menu
+- interface plus jolie -_- (humour)
+- afficher score IA et score joueur 
+- Ajouts des boutons pour audio (a integrer)
+- ajout bouton Aide IA 
+- Reajuster la taille de l'interface on voit pas tout 
+
+
