@@ -85,20 +85,7 @@ python main.py
 ## 📁 Structure du projet
 
 
-projet_final/
-├── main.py               # Point d'entrée du jeu
-├── board.py              # Contient la logique du plateau de jeu
-├── player.py             # Définit les classes et comportements des joueurs
-├── config.py             # Paramètres de configuration du jeu (constantes, options)
-├── audio.py              # Module de reconnaissance vocale
-├── flipanimation.py      # Gestion des animations de retournement
-│
-├── ui/                   # Dossier pour l'interface utilisateur
-│   ├── __init__.py       # Rend le dossier ui importable comme module
-│   └── gui_pygame.py     # Interface graphique avec Pygame
-│
-└── res/                  # Ressources graphiques (images, sons, etc.)
-    └── ...               # Exemple : images/, sons/, polices/
+<pre> ```markdown projet_final/ ├── main.py # Point d'entrée du jeu ├── board.py # Contient la logique du plateau de jeu ├── player.py # Définit les classes et comportements des joueurs ├── config.py # Paramètres de configuration du jeu (constantes, options) ├── audio.py # Module de reconnaissance vocale ├── flipanimation.py # Gestion des animations de retournement │ ├── ui/ # Dossier pour l'interface utilisateur │ ├── __init__.py # Rend le dossier ui importable comme module │ └── gui_pygame.py # Interface graphique avec Pygame │ └── res/ # Ressources graphiques (images, sons, etc.) └── ... # Exemple : images/, sons/, polices/ ``` </pre>
 
 
 
