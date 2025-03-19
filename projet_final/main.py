@@ -115,10 +115,14 @@ class Game:
     
     def restart(self):
         """Réinitialise le jeu"""
-        self.board = Board()
+        pygame.quit()
+        game=Othello()
+        game.run()
+
+        '''self.board = Board()
         self.now_playing = self.player1
         whites, blacks, _ = self.board.count_stones()
-        self.gui.update(self.board.board, blacks, whites, self.now_playing.color)
+        self.gui.update(self.board.board, blacks, whites, self.now_playing.color)'''
 
 def main():
     """Fonction principale"""
