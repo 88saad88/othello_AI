@@ -147,8 +147,8 @@ class Gui:
         # Vous pouvez aussi ajuster la taille de la police si nécessaire
         custom_theme.title_font_size = 46
 
-        self.menu = pygame_menu.Menu(height=300,
-            width=400, title='Othello', theme=custom_theme)
+        self.menu = pygame_menu.Menu(height=500,
+            width=550, title='Othello', theme=custom_theme)
         # Boutons pour les modes de jeu prédéfinis
         self.menu.add.label("Modes de jeu rapides:", font_size=20)
         
