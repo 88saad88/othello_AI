@@ -2,6 +2,7 @@
 Module principal pour le jeu Othello
 Combine l'interface utilisateur avec la logique de jeu et l'IA
 """
+import pygame
 import sys
 import time
 import numpy as np
@@ -116,8 +117,8 @@ class Game:
     def restart(self):
         """Réinitialise le jeu"""
         pygame.quit()
-        game=Othello()
-        game.run()
+        game=Game()
+        game.start()
 
         '''self.board = Board()
         self.now_playing = self.player1
