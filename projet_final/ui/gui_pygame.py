@@ -500,11 +500,8 @@ class Gui:
         pygame.display.flip()
         
     def flip_piece(self, pos, from_color, to_color):
-        """ Démarre une animation de retournement pour la pièce à la position donnée """
-        # Créer une nouvelle animation
-        animation = FlipAnimation(self, pos, from_color, to_color)
-        # L'ajouter à la liste des animations actives
-        self.active_animations.append((pos, animation))
+        """Change immédiatement la couleur d'une pièce"""
+        self.put_stone(pos, to_color)
     
     def update_animations(self):
         """ Met à jour toutes les animations actives """
@@ -537,15 +534,7 @@ class Gui:
 
     def get_mouse_input(self):
         """ Get place clicked by mouse """
-        # Mettre à jour les animations en cours
-        while self.active_animations:
-            has_active = self.update_animations()
         while True:
-            '''if self.gui.voice_control_active:
-                # Get move from your existing voice recognition system
-                voice_move = self.check_for_voice_command()  # Your existing function
-                if voice_move:
-                    return voice_move'''
             for event in pygame.event.get():
                 if event.type == MOUSEBUTTONDOWN:
                     (mouse_x, mouse_y) = pygame.mouse.get_pos()
@@ -571,17 +560,12 @@ class Gui:
                 elif event.type == QUIT:
                     sys.exit(0)
 
-         # Mise à jour continue des boutons (pour l'effet de survol)
+            # Mise à jour continue des boutons
             self.screen.blit(self.background, (self.BUTTON_X, 0), 
                              pygame.Rect(self.BUTTON_X, 0, self.SCREEN_SIZE[0] - self.BUTTON_X, self.SCREEN_SIZE[1]))
             self.draw_buttons()
             pygame.display.update(pygame.Rect(self.BUTTON_X, 0, 
                                               self.SCREEN_SIZE[0] - self.BUTTON_X, self.SCREEN_SIZE[1]))
-                                              
-            # Mettre à jour les animations en cours
-            if self.active_animations:
-                self.update_animations()
-
             time.sleep(.05)
 
     def show_valid_moves(self, valid_moves):
@@ -641,54 +625,37 @@ class Gui:
     
 
     def update(self, board, blacks, whites, current_player_color):
-         # Sauvegarder l'ancien état du plateau si disponible
-            old_board = None
-            if hasattr(self, 'board'):
-                old_board = [row[:] for row in self.board]
-            
-            # Sauvegarder les références pour les autres méthodes
-            self.board = board
-            self.blacks = blacks
-            self.whites = whites
-            self.current_player_color = current_player_color
-            
-            # Mettre à jour l'affichage du plateau
-            if old_board:
-                for i in range(8):
-                    for j in range(8):
-                        # Si la case a changé et n'est pas vide dans le nouvel état
-                        if old_board[i][j] != board[i][j] and board[i][j] != 0:
-                            # Si la case était vide avant et maintenant contient une pièce
-                            if old_board[i][j] == 0 and board[i][j] != 0:
-                                self.put_stone((i, j), board[i][j])
-                            # Si la case contenait une pièce avant et maintenant contient une pièce de couleur différente
-                            elif old_board[i][j] != 0 and board[i][j] != 0 and old_board[i][j] != board[i][j]:
-                                self.flip_piece((i, j), old_board[i][j], board[i][j])
-                            # Si la case contenait une pièce avant et maintenant est vide
-                            elif old_board[i][j] != 0 and board[i][j] == 0:
-                                self.clear_square((i, j))
-                # Premier affichage, on place toutes les pièces sans animation
-                for i in range(8):
-                    for j in range(8):
-                        if board[i][j] != 0:
-                            self.put_stone((i, j), board[i][j])
-            
-            # Afficher les coups valides si activé
-            if self.show_valid_moves_enabled:
-                #current_player_c = current_player_color if (blacks==2 and whites== 2) else (current_player_color+1 if current_player_color==1 else 1)
-                current_player_c=current_player_color
-                valid_moves = self.game.board.get_valid_moves(current_player_c)
-                logger.debug('current player color: %s', valid_moves)
-                self.show_valid_moves(valid_moves)
-
-            # Mise à jour des scores
-            blacks_str = '%02d ' % int(blacks)
-            whites_str = '%02d ' % int(whites)
-            self.showScore(blacks_str, whites_str, current_player_color)
-            self.draw_score_progress_bar(blacks, whites)
-            self.draw_buttons()
-            pygame.display.flip()
+        # Sauvegarder l'ancien état du plateau si disponible
+        old_board = None
+        if hasattr(self, 'board'):
+            old_board = [row[:] for row in self.board]
         
+        # Sauvegarder les références pour les autres méthodes
+        self.board = board
+        self.blacks = blacks
+        self.whites = whites
+        self.current_player_color = current_player_color
+        
+        # Redessiner tout le plateau
+        for i in range(8):
+            for j in range(8):
+                if board[i][j] != 0:
+                    self.put_stone((i, j), board[i][j])
+                else:
+                    self.clear_square((i, j))
+
+        # Afficher les coups valides si activé
+        if self.show_valid_moves_enabled:
+            valid_moves = self.game.board.get_valid_moves(current_player_color)
+            self.show_valid_moves(valid_moves)
+
+        # Mise à jour des scores
+        blacks_str = '%02d ' % int(blacks)
+        whites_str = '%02d ' % int(whites)
+        self.showScore(blacks_str, whites_str, current_player_color)
+        self.draw_score_progress_bar(blacks, whites)
+        self.draw_buttons()
+        pygame.display.flip()
 
     def showScore(self, blackStr, whiteStr, current_player_color):
         black_background = self.BLACK
