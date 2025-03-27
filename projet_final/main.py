@@ -6,6 +6,7 @@ import pygame
 import sys
 import time
 import numpy as np
+import os
 from board import Board
 from player import Human, Computer, NeuralNetworkPlayer, RandomPlayer
 from ui.gui_pygame import Gui
@@ -117,8 +118,7 @@ class Game:
     def restart(self):
         """Réinitialise le jeu"""
         pygame.quit()
-        game=Game()
-        game.start()
+        os.execv(sys.executable, ['python'] + sys.argv)
 
         '''self.board = Board()
         self.now_playing = self.player1
