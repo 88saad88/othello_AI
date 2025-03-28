@@ -4,6 +4,6 @@
 - Ajouts des boutons pour audio (a integrer)
 - ajout bouton Aide IA 
 - faire l'animation
-- musique de fond ?
+- musique de fond ? (pb de son sur raspberry)
 
 
