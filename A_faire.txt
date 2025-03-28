@@ -1,6 +1,5 @@
 - partie communication à integrer
 - partie audio à améliorer 
-- quand on restart une game retomber sur le menu
 - interface plus jolie -_- (humour)
 - Ajouts des boutons pour audio (a integrer)
 - ajout bouton Aide IA 
