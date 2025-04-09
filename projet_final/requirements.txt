@@ -1,6 +1,2 @@
-pygame
-pygame-menu
-numpy
-tensorflow
-speech_recognition
-word2number
+flask==2.0.1
+werkzeug==2.0.1

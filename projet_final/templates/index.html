@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Othello - Jeu en Ligne</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <h1>Othello</h1>
+        <div class="game-info">
+            <div class="score">
+                <div class="player black">Noir: <span id="black-score">2</span></div>
+                <div class="player white">Blanc: <span id="white-score">2</span></div>
+            </div>
+            <div class="current-player">Tour du joueur: <span id="current-player">Noir</span></div>
+        </div>
+
+        <div class="game-modes">
+            <button id="pvp-btn" class="mode-btn active">Joueur vs Joueur</button>
+            <button id="ai-easy-btn" class="mode-btn">IA Facile</button>
+            <button id="ai-medium-btn" class="mode-btn">IA Moyenne</button>
+            <button id="ai-hard-btn" class="mode-btn">IA Difficile</button>
+        </div>
+
+        <div class="board" id="game-board">
+            <!-- Le plateau sera généré dynamiquement en JavaScript -->
+        </div>
+
+        <div class="controls">
+            <button id="restart-btn">Nouvelle Partie</button>
+            <button id="undo-btn">Annuler le coup</button>
+            <button id="hint-btn">Suggestion</button>
+            <button id="sound-btn">🔊 Son</button>
+        </div>
+
+        <div class="game-status">
+            <div id="status-message"></div>
+            <div class="move-history" id="move-history">
+                <!-- L'historique des coups sera ajouté ici -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Effets sonores (optionnels) -->
+    <audio id="place-sound" class="sound-effect" preload="none">
+        <source src="{{ url_for('static', filename='sounds/place.mp3') }}" type="audio/mpeg">
+    </audio>
+    <audio id="flip-sound" class="sound-effect" preload="none">
+        <source src="{{ url_for('static', filename='sounds/flip.mp3') }}" type="audio/mpeg">
+    </audio>
+    <audio id="game-over-sound" class="sound-effect" preload="none">
+        <source src="{{ url_for('static', filename='sounds/game-over.mp3') }}" type="audio/mpeg">
+    </audio>
+
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+</body>
+</html> 

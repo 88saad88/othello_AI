@@ -1,0 +1,422 @@
+console.log('Chargement du jeu Othello...');
+
+class OthelloGame {
+    constructor() {
+        console.log('Initialisation du jeu...');
+        // Initialisation des propriétés de base
+        this.board = Array(8).fill().map(() => Array(8).fill(null));
+        this.currentPlayer = 'black';
+        this.moveHistory = [];
+        this.gameMode = 'pvp';
+        this.validMoves = new Set();
+        this.isAIThinking = false;
+        this.soundEnabled = true;
+        
+        // Initialisation des sons
+        this.initializeSounds();
+        
+        // Initialisation du jeu
+        this.initializeBoard();
+        this.updateValidMoves();
+        this.setupEventListeners();
+        
+        console.log('Jeu initialisé avec succès!');
+    }
+
+    initializeSounds() {
+        // Créer des pools de sons pour permettre la lecture simultanée
+        this.soundPools = {
+            place: Array(3).fill().map(() => new Audio('/static/sounds/place.mp3')),
+            flip: Array(3).fill().map(() => new Audio('/static/sounds/flip.mp3')),
+            gameOver: [new Audio('/static/sounds/game-over.mp3')]
+        };
+        
+        // Précharger tous les sons
+        Object.values(this.soundPools).flat().forEach(sound => {
+            sound.load();
+        });
+        
+        // Initialiser le bouton de son
+        const soundBtn = document.getElementById('sound-btn');
+        soundBtn.addEventListener('click', () => this.toggleSound());
+        
+        console.log('Sons initialisés');
+    }
+
+    toggleSound() {
+        this.soundEnabled = !this.soundEnabled;
+        const soundBtn = document.getElementById('sound-btn');
+        soundBtn.innerHTML = this.soundEnabled ? '🔊 Son' : '🔇 Son';
+    }
+
+    initializeBoard() {
+        // Vider le plateau
+        this.board = Array(8).fill().map(() => Array(8).fill(null));
+        
+        // Placer les 4 pièces initiales
+        this.board[3][3] = 'white';
+        this.board[3][4] = 'black';
+        this.board[4][3] = 'black';
+        this.board[4][4] = 'white';
+        
+        this.renderBoard();
+        this.updateScores();
+    }
+
+    setupEventListeners() {
+        // Boutons de mode de jeu
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                this.gameMode = btn.id.replace('-btn', '');
+                this.resetGame();
+            });
+        });
+
+        // Boutons de contrôle
+        document.getElementById('restart-btn').addEventListener('click', () => this.resetGame());
+        document.getElementById('undo-btn').addEventListener('click', () => this.undoLastMove());
+        document.getElementById('hint-btn').addEventListener('click', () => this.showHint());
+
+        // Plateau de jeu
+        const boardElement = document.getElementById('game-board');
+        boardElement.addEventListener('click', (e) => {
+            if (this.isAIThinking) return;
+            const cell = e.target.closest('.cell');
+            if (!cell) return;
+            
+            const row = parseInt(cell.dataset.row);
+            const col = parseInt(cell.dataset.col);
+            
+            if (this.isValidMove(row, col)) {
+                this.executeMoveAndAnimate(row, col);
+            }
+        });
+    }
+
+    renderBoard() {
+        const boardElement = document.getElementById('game-board');
+        boardElement.innerHTML = '';
+
+        // Créer la grille 8x8
+        for (let row = 0; row < 8; row++) {
+            for (let col = 0; col < 8; col++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.dataset.row = row;
+                cell.dataset.col = col;
+
+                // Ajouter la classe valid-move si le coup est valide
+                if (this.validMoves.has(`${row},${col}`)) {
+                    cell.classList.add('valid-move');
+                }
+
+                // Ajouter une pièce si elle existe
+                if (this.board[row][col]) {
+                    const piece = document.createElement('div');
+                    piece.className = `piece ${this.board[row][col]}`;
+                    cell.appendChild(piece);
+                }
+
+                boardElement.appendChild(cell);
+            }
+        }
+    }
+
+    updateValidMoves() {
+        this.validMoves.clear();
+        for (let row = 0; row < 8; row++) {
+            for (let col = 0; col < 8; col++) {
+                if (this.isValidMove(row, col)) {
+                    this.validMoves.add(`${row},${col}`);
+                }
+            }
+        }
+    }
+
+    isValidMove(row, col) {
+        if (this.board[row][col] !== null) return false;
+
+        const directions = [
+            [-1, -1], [-1, 0], [-1, 1],
+            [0, -1],           [0, 1],
+            [1, -1],  [1, 0],  [1, 1]
+        ];
+
+        for (const [dx, dy] of directions) {
+            let x = row + dx;
+            let y = col + dy;
+            let foundOpponent = false;
+
+            while (x >= 0 && x < 8 && y >= 0 && y < 8) {
+                if (this.board[x][y] === null) break;
+                if (this.board[x][y] === this.currentPlayer) {
+                    if (foundOpponent) return true;
+                    break;
+                }
+                foundOpponent = true;
+                x += dx;
+                y += dy;
+            }
+        }
+        return false;
+    }
+
+    async executeMoveAndAnimate(row, col) {
+        const piecesToFlip = this.getPiecesToFlip(row, col);
+        this.board[row][col] = this.currentPlayer;
+
+        // Ajouter le coup à l'historique
+        this.moveHistory.push({
+            row,
+            col,
+            player: this.currentPlayer,
+            flipped: piecesToFlip,
+            board: this.board.map(row => [...row])
+        });
+
+        // Animation de pose de la pièce
+        const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+        const piece = document.createElement('div');
+        piece.className = `piece ${this.currentPlayer} placing`;
+        cell.appendChild(piece);
+        this.playSound('place');
+
+        // Animation de retournement des pièces
+        for (const [r, c] of piecesToFlip) {
+            await this.flipPiece(r, c);
+        }
+
+        this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+        this.updateValidMoves();
+        this.updateScores();
+        this.renderBoard();
+
+        if (this.validMoves.size === 0) {
+            this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+            this.updateValidMoves();
+            if (this.validMoves.size === 0) {
+                this.showGameOver();
+            } else {
+                this.renderBoard();
+            }
+        }
+    }
+
+    async makeAIMove() {
+        this.isAIThinking = true;
+        await new Promise(resolve => setTimeout(resolve, 500)); // Délai pour simulation de réflexion
+
+        const move = this.getAIMove();
+        if (move) {
+            await this.executeMoveAndAnimate(move.row, move.col);
+        }
+        this.isAIThinking = false;
+    }
+
+    getAIMove() {
+        const availableMoves = [];
+        for (let row = 0; row < 8; row++) {
+            for (let col = 0; col < 8; col++) {
+                if (this.validMoves.has(`${row},${col}`)) {
+                    const score = this.evaluateMove(row, col);
+                    availableMoves.push({ row, col, score });
+                }
+            }
+        }
+
+        if (availableMoves.length === 0) return null;
+
+        // Trier les coups par score
+        availableMoves.sort((a, b) => b.score - a.score);
+
+        // Sélectionner un coup en fonction de la difficulté
+        switch (this.gameMode) {
+            case 'ai-easy':
+                // Choix aléatoire parmi tous les coups
+                return availableMoves[Math.floor(Math.random() * availableMoves.length)];
+            case 'ai-medium':
+                // Choix aléatoire parmi les 3 meilleurs coups
+                const mediumChoices = availableMoves.slice(0, Math.min(3, availableMoves.length));
+                return mediumChoices[Math.floor(Math.random() * mediumChoices.length)];
+            case 'ai-hard':
+                // Toujours le meilleur coup
+                return availableMoves[0];
+            default:
+                return null;
+        }
+    }
+
+    evaluateMove(row, col) {
+        let score = 0;
+        const piecesToFlip = this.getPiecesToFlip(row, col);
+
+        // Points de base pour les pièces retournées
+        score += piecesToFlip.length * 2;
+
+        // Bonus pour les coins
+        if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
+            score += 10;
+        }
+
+        // Malus pour les cases adjacentes aux coins si le coin n'est pas pris
+        if ((row === 0 || row === 1 || row === 6 || row === 7) &&
+            (col === 0 || col === 1 || col === 6 || col === 7)) {
+            score -= 3;
+        }
+
+        // Bonus pour les bords
+        if (row === 0 || row === 7 || col === 0 || col === 7) {
+            score += 3;
+        }
+
+        return score;
+    }
+
+    getPiecesToFlip(row, col) {
+        const piecesToFlip = [];
+        const directions = [
+            [-1, -1], [-1, 0], [-1, 1],
+            [0, -1],           [0, 1],
+            [1, -1],  [1, 0],  [1, 1]
+        ];
+
+        for (const [dx, dy] of directions) {
+            let x = row + dx;
+            let y = col + dy;
+            const tempPieces = [];
+
+            while (x >= 0 && x < 8 && y >= 0 && y < 8) {
+                if (this.board[x][y] === null) break;
+                if (this.board[x][y] === this.currentPlayer) {
+                    piecesToFlip.push(...tempPieces);
+                    break;
+                }
+                tempPieces.push([x, y]);
+                x += dx;
+                y += dy;
+            }
+        }
+        return piecesToFlip;
+    }
+
+    async flipPiece(row, col) {
+        return new Promise(resolve => {
+            const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+            const piece = cell.querySelector('.piece');
+            
+            piece.classList.add('flipping');
+            this.board[row][col] = this.currentPlayer;
+            this.playSound('flip');
+
+            setTimeout(() => {
+                piece.className = `piece ${this.currentPlayer}`;
+                resolve();
+            }, 300);
+        });
+    }
+
+    updateScores() {
+        let blackCount = 0;
+        let whiteCount = 0;
+
+        for (let row = 0; row < 8; row++) {
+            for (let col = 0; col < 8; col++) {
+                if (this.board[row][col] === 'black') blackCount++;
+                if (this.board[row][col] === 'white') whiteCount++;
+            }
+        }
+
+        document.getElementById('black-score').textContent = blackCount;
+        document.getElementById('white-score').textContent = whiteCount;
+        document.getElementById('current-player').textContent = 
+            this.currentPlayer === 'black' ? 'Noir' : 'Blanc';
+    }
+
+    showGameOver() {
+        const blackCount = this.countPieces('black');
+        const whiteCount = this.countPieces('white');
+        let message = '';
+
+        if (blackCount > whiteCount) {
+            message = `Partie terminée ! Noir gagne ${blackCount}-${whiteCount}`;
+        } else if (whiteCount > blackCount) {
+            message = `Partie terminée ! Blanc gagne ${whiteCount}-${blackCount}`;
+        } else {
+            message = `Partie terminée ! Égalité ${blackCount}-${whiteCount}`;
+        }
+
+        this.playSound('gameOver');
+
+        setTimeout(() => {
+            alert(message);
+        }, 500);
+    }
+
+    countPieces(color) {
+        let count = 0;
+        for (let row = 0; row < 8; row++) {
+            for (let col = 0; col < 8; col++) {
+                if (this.board[row][col] === color) count++;
+            }
+        }
+        return count;
+    }
+
+    resetGame() {
+        this.board = Array(8).fill().map(() => Array(8).fill(null));
+        this.currentPlayer = 'black';
+        this.moveHistory = [];
+        this.initializeBoard();
+        this.updateValidMoves();
+    }
+
+    playSound(soundName) {
+        if (!this.soundEnabled || !this.soundPools[soundName]) return;
+        
+        // Trouver un son disponible dans le pool
+        const soundPool = this.soundPools[soundName];
+        const availableSound = soundPool.find(sound => sound.paused || sound.ended);
+        
+        if (availableSound) {
+            availableSound.currentTime = 0;
+            availableSound.play().catch(error => {
+                console.log(`Erreur lors de la lecture du son ${soundName}:`, error);
+            });
+        }
+    }
+
+    undoLastMove() {
+        if (this.moveHistory.length === 0) return;
+        
+        const lastMove = this.moveHistory.pop();
+        this.board = lastMove.board.map(row => [...row]);
+        this.currentPlayer = lastMove.player;
+        this.updateValidMoves();
+        this.updateScores();
+        this.renderBoard();
+    }
+
+    showHint() {
+        if (this.validMoves.size === 0) return;
+
+        // Trouver le meilleur coup possible
+        const bestMove = this.getAIMove();
+        if (!bestMove) return;
+
+        // Mettre en évidence le meilleur coup
+        const cell = document.querySelector(`[data-row="${bestMove.row}"][data-col="${bestMove.col}"]`);
+        if (cell) {
+            cell.classList.add('hint');
+            setTimeout(() => {
+                cell.classList.remove('hint');
+            }, 1500);
+        }
+    }
+}
+
+// Démarrer le jeu lorsque la page est chargée
+document.addEventListener('DOMContentLoaded', () => {
+    new OthelloGame();
+}); 
