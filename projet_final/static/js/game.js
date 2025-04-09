@@ -193,6 +193,7 @@ class OthelloGame {
         this.updateScores();
         this.renderBoard();
 
+        // Vérifier la fin de partie ou le tour de l'IA
         if (this.validMoves.size === 0) {
             this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
             this.updateValidMoves();
@@ -201,76 +202,108 @@ class OthelloGame {
             } else {
                 this.renderBoard();
             }
+        } else if (this.gameMode !== 'pvp' && this.currentPlayer === 'white') {
+            // C'est le tour de l'IA
+            setTimeout(() => this.makeAIMove(), 500);
         }
     }
 
     async makeAIMove() {
+        if (this.isAIThinking) return;
         this.isAIThinking = true;
-        await new Promise(resolve => setTimeout(resolve, 500)); // Délai pour simulation de réflexion
 
-        const move = this.getAIMove();
-        if (move) {
-            await this.executeMoveAndAnimate(move.row, move.col);
+        try {
+            let bestMove;
+            const difficulty = this.gameMode.split('-')[1]; // 'ai-easy' -> 'easy'
+            
+            switch (difficulty) {
+                case 'easy':
+                    bestMove = this.getRandomMove();
+                    break;
+                case 'medium':
+                    bestMove = this.getMediumAIMove();
+                    break;
+                case 'hard':
+                    bestMove = this.getHardAIMove();
+                    break;
+                default:
+                    bestMove = this.getRandomMove();
+            }
+
+            if (bestMove) {
+                await this.executeMoveAndAnimate(bestMove.row, bestMove.col);
+            }
+        } finally {
+            this.isAIThinking = false;
         }
-        this.isAIThinking = false;
     }
 
-    getAIMove() {
-        const availableMoves = [];
-        for (let row = 0; row < 8; row++) {
-            for (let col = 0; col < 8; col++) {
-                if (this.validMoves.has(`${row},${col}`)) {
-                    const score = this.evaluateMove(row, col);
-                    availableMoves.push({ row, col, score });
-                }
-            }
+    getRandomMove() {
+        if (this.validMoves.size === 0) return null;
+        const moves = Array.from(this.validMoves).map(move => {
+            const [row, col] = move.split(',').map(Number);
+            return { row, col };
+        });
+        return moves[Math.floor(Math.random() * moves.length)];
+    }
+
+    getMediumAIMove() {
+        const moves = Array.from(this.validMoves).map(move => {
+            const [row, col] = move.split(',').map(Number);
+            return { row, col, score: this.evaluateMove(row, col) };
+        });
+
+        if (moves.length === 0) return null;
+
+        // 70% du temps, choisir le meilleur coup
+        if (Math.random() < 0.7) {
+            return moves.reduce((best, move) => 
+                move.score > best.score ? move : best
+            , moves[0]);
         }
+        // 30% du temps, coup aléatoire
+        return moves[Math.floor(Math.random() * moves.length)];
+    }
 
-        if (availableMoves.length === 0) return null;
+    getHardAIMove() {
+        const moves = Array.from(this.validMoves).map(move => {
+            const [row, col] = move.split(',').map(Number);
+            return { row, col, score: this.evaluateMove(row, col) };
+        });
 
-        // Trier les coups par score
-        availableMoves.sort((a, b) => b.score - a.score);
+        if (moves.length === 0) return null;
 
-        // Sélectionner un coup en fonction de la difficulté
-        switch (this.gameMode) {
-            case 'ai-easy':
-                // Choix aléatoire parmi tous les coups
-                return availableMoves[Math.floor(Math.random() * availableMoves.length)];
-            case 'ai-medium':
-                // Choix aléatoire parmi les 3 meilleurs coups
-                const mediumChoices = availableMoves.slice(0, Math.min(3, availableMoves.length));
-                return mediumChoices[Math.floor(Math.random() * mediumChoices.length)];
-            case 'ai-hard':
-                // Toujours le meilleur coup
-                return availableMoves[0];
-            default:
-                return null;
-        }
+        // Toujours choisir le meilleur coup
+        return moves.reduce((best, move) => 
+            move.score > best.score ? move : best
+        , moves[0]);
     }
 
     evaluateMove(row, col) {
         let score = 0;
-        const piecesToFlip = this.getPiecesToFlip(row, col);
-
-        // Points de base pour les pièces retournées
-        score += piecesToFlip.length * 2;
-
-        // Bonus pour les coins
+        
+        // Bonus pour les coins (positions stratégiques)
         if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
-            score += 10;
+            score += 100;
         }
-
-        // Malus pour les cases adjacentes aux coins si le coin n'est pas pris
+        
+        // Malus pour les cases adjacentes aux coins
         if ((row === 0 || row === 1 || row === 6 || row === 7) &&
             (col === 0 || col === 1 || col === 6 || col === 7)) {
-            score -= 3;
+            if (!((row === 0 || row === 7) && (col === 0 || col === 7))) {
+                score -= 50;
+            }
         }
-
+        
         // Bonus pour les bords
         if (row === 0 || row === 7 || col === 0 || col === 7) {
-            score += 3;
+            score += 20;
         }
-
+        
+        // Nombre de pièces retournées
+        const piecesToFlip = this.getPiecesToFlip(row, col);
+        score += piecesToFlip.length * 10;
+        
         return score;
     }
 
@@ -401,8 +434,8 @@ class OthelloGame {
     showHint() {
         if (this.validMoves.size === 0) return;
 
-        // Trouver le meilleur coup possible
-        const bestMove = this.getAIMove();
+        // Utiliser la logique de l'IA difficile pour la suggestion
+        const bestMove = this.getHardAIMove();
         if (!bestMove) return;
 
         // Mettre en évidence le meilleur coup
