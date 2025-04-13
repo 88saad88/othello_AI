@@ -99,6 +99,34 @@ class OthelloGame {
         const boardElement = document.getElementById('game-board');
         boardElement.innerHTML = '';
 
+        // Supprimer les anciennes lignes de lettres s'il y en a
+        const oldLetters = boardElement.parentElement.querySelector('.coordinates.letters');
+        if (oldLetters) {
+            oldLetters.remove();
+        }
+
+        // Ajouter les lettres des colonnes
+        const lettersRow = document.createElement('div');
+        lettersRow.className = 'coordinates letters';
+        for (let i = 0; i < 8; i++) {
+            const letter = document.createElement('div');
+            letter.textContent = String.fromCharCode(65 + i); // A, B, C, ..., H
+            lettersRow.appendChild(letter);
+        }
+        boardElement.parentElement.insertBefore(lettersRow, boardElement);
+
+        // Ajouter les chiffres des lignes (uniquement à gauche)
+        const numbersLeft = document.createElement('div');
+        numbersLeft.className = 'coordinates numbers left';
+
+        for (let i = 0; i < 8; i++) {
+            const number = document.createElement('div');
+            number.textContent = (i + 1).toString();
+            numbersLeft.appendChild(number);
+        }
+
+        boardElement.parentElement.insertBefore(numbersLeft, boardElement);
+
         // Créer la grille 8x8
         for (let row = 0; row < 8; row++) {
             for (let col = 0; col < 8; col++) {
@@ -182,6 +210,11 @@ class OthelloGame {
         piece.className = `piece ${this.currentPlayer} placing`;
         cell.appendChild(piece);
         this.playSound('place');
+
+        // Retirer la classe placing après l'animation
+        setTimeout(() => {
+            piece.classList.remove('placing');
+        }, 300); // 300ms = durée de l'animation
 
         // Animation de retournement des pièces
         for (const [r, c] of piecesToFlip) {
@@ -452,4 +485,30 @@ class OthelloGame {
 // Démarrer le jeu lorsque la page est chargée
 document.addEventListener('DOMContentLoaded', () => {
     new OthelloGame();
-}); 
+});
+
+// Gestion du thème
+const themeBtn = document.getElementById('theme-btn');
+let themeState = 'light'; // 'light', 'dark', ou 'custom'
+
+function toggleTheme() {
+    switch(themeState) {
+        case 'light':
+            themeState = 'dark';
+            document.body.setAttribute('data-theme', 'dark');
+            themeBtn.textContent = '🌙 Thème';
+            break;
+        case 'dark':
+            themeState = 'custom';
+            document.body.setAttribute('data-theme', 'custom');
+            themeBtn.textContent = '🎨 Thème';
+            break;
+        case 'custom':
+            themeState = 'light';
+            document.body.setAttribute('data-theme', 'light');
+            themeBtn.textContent = '☀️ Thème';
+            break;
+    }
+}
+
+themeBtn.addEventListener('click', toggleTheme); 
