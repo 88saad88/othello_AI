@@ -34,6 +34,12 @@
             <button id="hint-btn">Suggestion</button>
             <button id="sound-btn">🔊 Son</button>
             <button id="theme-btn">🌙 Thème</button>
+            <button id="voice-btn">🎤 Reconnaissance Vocale</button>
+        </div>
+
+        <!-- Indicateur d'écoute -->
+        <div id="listening-indicator" style="display: none; text-align: center; margin-top: 1rem; color: red; font-weight: bold;">
+            🎙️ Écoute en cours...
         </div>
 
         <div class="game-status">
@@ -56,5 +62,64 @@
     </audio>
 
     <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+    <script>
+        let isListening = false; // Indicateur pour savoir si l'écoute est active
+        const voiceBtn = document.getElementById('voice-btn');
+        const listeningIndicator = document.getElementById('listening-indicator');
+        let othelloGameInstance = null; // Référence à l'instance du jeu
+
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialiser l'instance du jeu
+            othelloGameInstance = new OthelloGame();
+        });
+
+        voiceBtn.addEventListener('click', () => {
+            isListening = !isListening; // Basculer l'état d'écoute
+            if (isListening) {
+                listeningIndicator.style.display = 'block';
+                voiceBtn.textContent = '🛑 Arrêter Reconnaissance Vocale';
+                startListening();
+            } else {
+                listeningIndicator.style.display = 'none';
+                voiceBtn.textContent = '🎤 Reconnaissance Vocale';
+            }
+        });
+
+        function startListening() {
+            if (!isListening) return; // Arrêter si l'écoute est désactivée
+
+            fetch('/api/voice', { method: 'POST' })
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        const row = data.row;
+                        const col = data.col;
+
+                        // Appeler la méthode du jeu pour exécuter le mouvement
+                        if (othelloGameInstance) {
+                            console.log(`Appel de executeMoveAndAnimate avec row=${row}, col=${col}`);
+                            othelloGameInstance.executeMoveAndAnimate(row, col);
+                        } else {
+                            console.error("Instance du jeu non initialisée.");
+                        }
+                    } else {
+                        console.error('Erreur : ' + data.message);
+                    }
+
+                    // Relancer l'écoute si toujours actif
+                    if (isListening) {
+                        startListening();
+                    }
+                })
+                .catch(error => {
+                    console.error('Erreur lors de la reconnaissance vocale :', error);
+
+                    // Relancer l'écoute si toujours actif
+                    if (isListening) {
+                        startListening();
+                    }
+                });
+        }
+    </script>
 </body>
-</html> 
+</html>
