@@ -1,9 +1,0 @@
-- partie communication à integrer
-- partie audio à améliorer 
-- interface plus jolie -_- (humour)
-- Ajouts des boutons pour audio (a integrer)
-- ajout bouton Aide IA 
-- faire l'animation
-- musique de fond ? (pb de son sur raspberry)
-
-
