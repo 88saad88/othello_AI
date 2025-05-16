@@ -247,18 +247,16 @@ class OthelloGame {
 
         try {
             let bestMove;
-            const difficulty = this.gameMode.split('-')[1];
+            const difficulty = this.gameMode.split('-')[1]; // 'ai-easy' -> 'easy'
             
             switch (difficulty) {
                 case 'easy':
                     bestMove = this.getRandomMove();
                     break;
                 case 'medium':
-                    // Utiliser l'ancienne IA difficile pour le niveau moyen
                     bestMove = this.getMediumAIMove();
                     break;
                 case 'hard':
-                    // Utiliser la nouvelle IA NegaScout
                     bestMove = this.getHardAIMove();
                     break;
                 default:
@@ -301,114 +299,44 @@ class OthelloGame {
     }
 
     getHardAIMove() {
-        const depth = 5; // Profondeur de recherche pour l'IA difficile
-        let bestMove = null;
-        let bestScore = -Infinity;
-        const alpha = -Infinity;
-        const beta = Infinity;
-
-        // Pour chaque coup possible
-        for (const move of this.validMoves) {
+        const moves = Array.from(this.validMoves).map(move => {
             const [row, col] = move.split(',').map(Number);
-            
-            // Simuler le coup
-            const boardCopy = this.board.map(row => [...row]);
-            const flipped = this.getPiecesToFlip(row, col);
-            boardCopy[row][col] = 'white';
-            flipped.forEach(([r, c]) => boardCopy[r][c] = 'white');
-            
-            // Évaluer le coup avec NegaScout
-            const score = -this.negaScout(boardCopy, depth - 1, -beta, -alpha, 'black');
-            
-            if (score > bestScore) {
-                bestScore = score;
-                bestMove = { row, col };
-            }
-        }
+            return { row, col, score: this.evaluateMove(row, col) };
+        });
 
-        return bestMove;
+        if (moves.length === 0) return null;
+
+        // Toujours choisir le meilleur coup
+        return moves.reduce((best, move) => 
+            move.score > best.score ? move : best
+        , moves[0]);
     }
 
-    negaScout(board, depth, alpha, beta, player) {
-        // Conditions de fin
-        if (depth === 0) {
-            return this.evaluatePositionAdvanced(board, player);
-        }
-
-        const moves = this.getValidMovesForBoard(board, player);
-        if (moves.length === 0) {
-            const oppositePlayer = player === 'black' ? 'white' : 'black';
-            const oppMoves = this.getValidMovesForBoard(board, oppositePlayer);
-            if (oppMoves.length === 0) {
-                // Fin de partie
-                return this.evaluatePositionAdvanced(board, player);
-            }
-            // Passer son tour
-            return -this.negaScout(board, depth - 1, -beta, -alpha, oppositePlayer);
-        }
-
-        let score = -Infinity;
-        let n = beta;
-
-        for (let i = 0; i < moves.length; i++) {
-            const [row, col] = moves[i];
-            const boardCopy = board.map(row => [...row]);
-            const flipped = this.getPiecesToFlipForBoard(boardCopy, row, col, player);
-            boardCopy[row][col] = player;
-            flipped.forEach(([r, c]) => boardCopy[r][c] = player);
-
-            let currentScore;
-            if (i === 0) {
-                currentScore = -this.negaScout(boardCopy, depth - 1, -beta, -alpha, player === 'black' ? 'white' : 'black');
-            } else {
-                // Recherche avec fenêtre nulle
-                currentScore = -this.negaScout(boardCopy, depth - 1, -n, -alpha, player === 'black' ? 'white' : 'black');
-                if (alpha < currentScore && currentScore < beta && i > 0) {
-                    // Re-recherche si la fenêtre nulle a échoué
-                    currentScore = -this.negaScout(boardCopy, depth - 1, -beta, -alpha, player === 'black' ? 'white' : 'black');
-                }
-            }
-
-            score = Math.max(score, currentScore);
-            alpha = Math.max(alpha, score);
-            if (alpha >= beta) break;
-            n = alpha + 1;
-        }
-
-        return score;
-    }
-
-    evaluatePositionAdvanced(board, player) {
-        const weights = [
-            [100, -20, 10, 5, 5, 10, -20, 100],
-            [-20, -50, -2, -2, -2, -2, -50, -20],
-            [10, -2, 8, 1, 1, 8, -2, 10],
-            [5, -2, 1, 2, 2, 1, -2, 5],
-            [5, -2, 1, 2, 2, 1, -2, 5],
-            [10, -2, 8, 1, 1, 8, -2, 10],
-            [-20, -50, -2, -2, -2, -2, -50, -20],
-            [100, -20, 10, 5, 5, 10, -20, 100]
-        ];
-
+    evaluateMove(row, col) {
         let score = 0;
-        const oppositePlayer = player === 'black' ? 'white' : 'black';
-
-        // Évaluation basée sur la position
-        for (let row = 0; row < 8; row++) {
-            for (let col = 0; col < 8; col++) {
-                if (board[row][col] === player) {
-                    score += weights[row][col];
-                } else if (board[row][col] === oppositePlayer) {
-                    score -= weights[row][col];
-                }
+        
+        // Bonus pour les coins (positions stratégiques)
+        if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
+            score += 100;
+        }
+        
+        // Malus pour les cases adjacentes aux coins
+        if ((row === 0 || row === 1 || row === 6 || row === 7) &&
+            (col === 0 || col === 1 || col === 6 || col === 7)) {
+            if (!((row === 0 || row === 7) && (col === 0 || col === 7))) {
+                score -= 50;
             }
         }
-
-        // Mobilité (nombre de coups possibles)
-        const playerMoves = this.getValidMovesForBoard(board, player).length;
-        const oppMoves = this.getValidMovesForBoard(board, oppositePlayer).length;
-        score += 5 * (playerMoves - oppMoves);
-
+        
+        // Bonus pour les bords
+        if (row === 0 || row === 7 || col === 0 || col === 7) {
+            score += 20;
+        }
+        
+        // Nombre de pièces retournées
+        const piecesToFlip = this.getPiecesToFlip(row, col);
+        score += piecesToFlip.length * 10;
+        
         return score;
     }
 
@@ -478,18 +406,30 @@ class OthelloGame {
         let message = '';
 
         if (blackCount > whiteCount) {
-            message = `Partie terminée ! Noir gagne ${blackCount}-${whiteCount}`;
+            message = `Noir gagne ${blackCount}-${whiteCount}`;
         } else if (whiteCount > blackCount) {
-            message = `Partie terminée ! Blanc gagne ${whiteCount}-${blackCount}`;
+            message = `Blanc gagne ${whiteCount}-${blackCount}`;
         } else {
-            message = `Partie terminée ! Égalité ${blackCount}-${whiteCount}`;
+            message = `Égalité ${blackCount}-${blackCount}`;
         }
 
         this.playSound('gameOver');
 
-        setTimeout(() => {
-            alert(message);
-        }, 500);
+        // Afficher la modale
+        const modal = document.getElementById('game-over-modal');
+        const messageElement = document.getElementById('game-over-message');
+        messageElement.textContent = message;
+        modal.style.display = 'flex';
+
+        // Gestionnaires d'événements pour les boutons
+        document.getElementById('new-game-modal-btn').onclick = () => {
+            modal.style.display = 'none';
+            this.resetGame();
+        };
+
+        document.getElementById('close-modal-btn').onclick = () => {
+            modal.style.display = 'none';
+        };
     }
 
     countPieces(color) {
@@ -553,19 +493,97 @@ class OthelloGame {
         }
     }
 
-    getValidMovesForBoard(board, player) {
-        const validMoves = [];
+    negaScout(board, depth, alpha, beta, player) {
+        if (depth === 0) {
+            return this.evaluatePositionAdvanced(board, player);
+        }
+
+        const validMoves = this.getValidMovesForBoard(board, player);
+        if (validMoves.length === 0) {
+            if (this.getValidMovesForBoard(board, player === 'black' ? 'white' : 'black').length === 0) {
+                return this.evaluatePositionAdvanced(board, player);
+            }
+            return -this.negaScout(board, depth, -beta, -alpha, player === 'black' ? 'white' : 'black');
+        }
+
+        let bestScore = -Infinity;
+        let a = alpha;
+        let b = beta;
+
+        for (const move of validMoves) {
+            const newBoard = board.map(row => [...row]);
+            const piecesToFlip = this.getPiecesToFlipForBoard(newBoard, move.row, move.col, player);
+            newBoard[move.row][move.col] = player;
+            for (const [r, c] of piecesToFlip) {
+                newBoard[r][c] = player;
+            }
+
+            const score = -this.negaScout(newBoard, depth - 1, -b, -a, player === 'black' ? 'white' : 'black');
+            if (score > bestScore) {
+                bestScore = score;
+            }
+            if (score > a) {
+                a = score;
+            }
+            if (a >= beta) {
+                return a;
+            }
+            b = a + 1;
+        }
+
+        return bestScore;
+    }
+
+    evaluatePositionAdvanced(board, player) {
+        let score = 0;
+        const opponent = player === 'black' ? 'white' : 'black';
+        
+        // Matrice de poids pour chaque position
+        const weights = [
+            [100, -20, 10, 5, 5, 10, -20, 100],
+            [-20, -50, -2, -2, -2, -2, -50, -20],
+            [10, -2, -1, -1, -1, -1, -2, 10],
+            [5, -2, -1, -1, -1, -1, -2, 5],
+            [5, -2, -1, -1, -1, -1, -2, 5],
+            [10, -2, -1, -1, -1, -1, -2, 10],
+            [-20, -50, -2, -2, -2, -2, -50, -20],
+            [100, -20, 10, 5, 5, 10, -20, 100]
+        ];
+
+        // Évaluer chaque position
         for (let row = 0; row < 8; row++) {
             for (let col = 0; col < 8; col++) {
-                if (board[row][col] === null && this.isValidMoveForBoard(board, row, col, player)) {
-                    validMoves.push([row, col]);
+                if (board[row][col] === player) {
+                    score += weights[row][col];
+                } else if (board[row][col] === opponent) {
+                    score -= weights[row][col];
                 }
             }
         }
-        return validMoves;
+
+        // Bonus pour la mobilité (nombre de coups valides)
+        const playerMoves = this.getValidMovesForBoard(board, player).length;
+        const opponentMoves = this.getValidMovesForBoard(board, opponent).length;
+        score += (playerMoves - opponentMoves) * 10;
+
+        return score;
+    }
+
+    getValidMovesForBoard(board, player) {
+        const moves = [];
+        for (let row = 0; row < 8; row++) {
+            for (let col = 0; col < 8; col++) {
+                if (this.isValidMoveForBoard(board, row, col, player)) {
+                    moves.push({ row, col });
+                }
+            }
+        }
+        return moves;
     }
 
     isValidMoveForBoard(board, row, col, player) {
+        if (board[row][col] !== null) return false;
+
         const directions = [
             [-1, -1], [-1, 0], [-1, 1],
             [0, -1],           [0, 1],
@@ -648,4 +666,4 @@ function toggleTheme() {
     }
 }
 
-themeBtn.addEventListener('click', toggleTheme);
+themeBtn.addEventListener('click', toggleTheme); 
