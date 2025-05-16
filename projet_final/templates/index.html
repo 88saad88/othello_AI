@@ -50,6 +50,18 @@
         </div>
     </div>
 
+    <!-- Modal de fin de jeu -->
+    <div id="game-over-modal" class="modal">
+        <div class="modal-content">
+            <h2 class="modal-title">Partie Terminée</h2>
+            <p class="modal-message" id="game-over-message"></p>
+            <div class="modal-buttons">
+                <button class="modal-button primary" id="new-game-modal-btn">Nouvelle Partie</button>
+                <button class="modal-button secondary" id="close-modal-btn">Fermer</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Effets sonores (optionnels) -->
     <audio id="place-sound" class="sound-effect" preload="none">
         <source src="{{ url_for('static', filename='sounds/place.mp3') }}" type="audio/mpeg">
