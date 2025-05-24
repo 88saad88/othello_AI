@@ -1,3 +1,15 @@
+
+async function getMoveFromPythonAI(board, color) {
+    const response = await fetch('/api/ia-move', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ board: board, color: color })
+    });
+    const data = await response.json();
+    return [data.row, data.col];
+}
+
+
 console.log('Chargement du jeu Othello...');
 
 class OthelloGame {
