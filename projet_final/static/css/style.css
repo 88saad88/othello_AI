@@ -197,7 +197,7 @@ h1 {
     border: 1px solid #1a5a3a;
     cursor: pointer;
     position: relative;
-    transition: background-color 0.2s;
+    transition: background-color 0.2s ease;
 }
 
 .cell:hover {
@@ -208,6 +208,7 @@ h1 {
     background-color: rgba(58, 167, 109, 0.5);
     cursor: pointer;
     position: relative;
+    transition: background-color 0.3s ease;
 }
 
 .cell.valid-move::after {
@@ -219,6 +220,7 @@ h1 {
     border-radius: 50%;
     top: 35%;
     left: 35%;
+    transition: all 0.3s ease;
 }
 
 .cell.valid-move:hover {
@@ -259,8 +261,9 @@ h1 {
     position: absolute;
     top: 10%;
     left: 10%;
-    transition: transform 0.3s ease-in-out;
+    transition: all 0.3s ease-in-out;
     box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    opacity: 1;
 }
 
 .piece.black {
@@ -279,7 +282,8 @@ h1 {
 }
 
 .piece.placing {
-    animation: placePiece 0.3s ease-out;
+    transform: scale(0);
+    animation: placePiece 0.3s ease-out forwards;
 }
 
 .piece.flipping {
@@ -300,13 +304,10 @@ h1 {
 
 @keyframes flipPiece {
     0% {
-        transform: scaleX(1);
-    }
-    50% {
-        transform: scaleX(0);
+        transform: rotateY(0deg);
     }
     100% {
-        transform: scaleX(1);
+        transform: rotateY(180deg);
     }
 }
 

@@ -17,7 +17,7 @@ class OthelloGame {
         
         // Initialisation du jeu
         this.initializeBoard();
-        this.updateValidMoves();
+        this.updateValidMoves(); 
         this.setupEventListeners();
         
         console.log('Jeu initialisé avec succès!');
@@ -70,6 +70,7 @@ class OthelloGame {
                 document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
                 this.gameMode = btn.id.replace('-btn', '');
+                console.log("Game mode changed to:", this.gameMode);
                 this.resetGame();
             });
         });
@@ -82,7 +83,10 @@ class OthelloGame {
         // Plateau de jeu
         const boardElement = document.getElementById('game-board');
         boardElement.addEventListener('click', (e) => {
-            if (this.isAIThinking) return;
+            if (this.isAIThinking || this.isAITurn()) {
+                console.log("Ce n'est pas le tour du joueur");
+                return;
+            }
             const cell = e.target.closest('.cell');
             if (!cell) return;
             
@@ -95,59 +99,93 @@ class OthelloGame {
         });
     }
 
+    // Fonction utilitaire pour convertir les coordonnées affichées en indices du tableau
+    convertDisplayToBoardCoords(row, col) {
+        // Les coordonnées affichées commencent à 1, les indices du tableau à 0
+        return {
+            row: row - 1,
+            col: col - 1
+        };
+    }
+
+    // Fonction utilitaire pour convertir les indices du tableau en coordonnées affichées
+    convertBoardToDisplayCoords(row, col) {
+        // Les indices du tableau commencent à 0, les coordonnées affichées à 1
+        return {
+            row: row + 1,
+            col: col + 1
+        };
+    }
+
     renderBoard() {
         const boardElement = document.getElementById('game-board');
-        boardElement.innerHTML = '';
+        
+        // Only create the board structure if it doesn't exist
+        if (!boardElement.children.length) {
+            // Create the initial board structure
+            for (let row = 0; row < 8; row++) {
+                for (let col = 0; col < 8; col++) {
+                    const cell = document.createElement('div');
+                    cell.className = 'cell';
+                    cell.dataset.row = row;
+                    cell.dataset.col = col;
+                    boardElement.appendChild(cell);
+                }
+            }
 
-        // Supprimer les anciennes lignes de lettres s'il y en a
-        const oldLetters = boardElement.parentElement.querySelector('.coordinates.letters');
-        if (oldLetters) {
-            oldLetters.remove();
+            // Add coordinates if they don't exist
+            if (!boardElement.parentElement.querySelector('.coordinates.letters')) {
+                const lettersRow = document.createElement('div');
+                lettersRow.className = 'coordinates letters';
+                for (let i = 0; i < 8; i++) {
+                    const letter = document.createElement('div');
+                    letter.textContent = String.fromCharCode(65 + i);
+                    lettersRow.appendChild(letter);
+                }
+                boardElement.parentElement.insertBefore(lettersRow, boardElement);
+
+                const numbersLeft = document.createElement('div');
+                numbersLeft.className = 'coordinates numbers left';
+                for (let i = 0; i < 8; i++) {
+                    const number = document.createElement('div');
+                    number.textContent = (i + 1).toString();
+                    numbersLeft.appendChild(number);
+                }
+                boardElement.parentElement.insertBefore(numbersLeft, boardElement);
+            }
         }
 
-        // Ajouter les lettres des colonnes
-        const lettersRow = document.createElement('div');
-        lettersRow.className = 'coordinates letters';
-        for (let i = 0; i < 8; i++) {
-            const letter = document.createElement('div');
-            letter.textContent = String.fromCharCode(65 + i); // A, B, C, ..., H
-            lettersRow.appendChild(letter);
-        }
-        boardElement.parentElement.insertBefore(lettersRow, boardElement);
-
-        // Ajouter les chiffres des lignes (uniquement à gauche)
-        const numbersLeft = document.createElement('div');
-        numbersLeft.className = 'coordinates numbers left';
-
-        for (let i = 0; i < 8; i++) {
-            const number = document.createElement('div');
-            number.textContent = (i + 1).toString();
-            numbersLeft.appendChild(number);
-        }
-
-        boardElement.parentElement.insertBefore(numbersLeft, boardElement);
-
-        // Créer la grille 8x8
+        // Update only what's necessary
+        const cells = boardElement.children;
         for (let row = 0; row < 8; row++) {
             for (let col = 0; col < 8; col++) {
-                const cell = document.createElement('div');
-                cell.className = 'cell';
-                cell.dataset.row = row;
-                cell.dataset.col = col;
+                const cell = cells[row * 8 + col];
+                const currentPiece = cell.querySelector('.piece');
+                const boardPiece = this.board[row][col];
+                const isValidMove = this.validMoves.has(`${row},${col}`);
 
-                // Ajouter la classe valid-move si le coup est valide
-                if (this.validMoves.has(`${row},${col}`)) {
+                // Update valid move indicator
+                if (isValidMove && !cell.classList.contains('valid-move')) {
                     cell.classList.add('valid-move');
+                } else if (!isValidMove && cell.classList.contains('valid-move')) {
+                    cell.classList.remove('valid-move');
                 }
 
-                // Ajouter une pièce si elle existe
-                if (this.board[row][col]) {
-                    const piece = document.createElement('div');
-                    piece.className = `piece ${this.board[row][col]}`;
-                    cell.appendChild(piece);
+                // Update piece if needed
+                if (boardPiece) {
+                    if (!currentPiece) {
+                        // Add new piece
+                        const piece = document.createElement('div');
+                        piece.className = `piece ${boardPiece}`;
+                        cell.appendChild(piece);
+                    } else if (currentPiece.className !== `piece ${boardPiece}`) {
+                        // Update existing piece
+                        currentPiece.className = `piece ${boardPiece}`;
+                    }
+                } else if (currentPiece) {
+                    // Remove piece if it shouldn't be there
+                    currentPiece.remove();
                 }
-
-                boardElement.appendChild(cell);
             }
         }
     }
@@ -176,14 +214,19 @@ class OthelloGame {
             let x = row + dx;
             let y = col + dy;
             let foundOpponent = false;
+            let tempPieces = [];
 
             while (x >= 0 && x < 8 && y >= 0 && y < 8) {
                 if (this.board[x][y] === null) break;
                 if (this.board[x][y] === this.currentPlayer) {
-                    if (foundOpponent) return true;
+                    if (foundOpponent) {
+                        console.log(`Valid move found at ${row},${col} in direction ${dx},${dy}`);
+                        return true;
+                    }
                     break;
                 }
                 foundOpponent = true;
+                tempPieces.push([x, y]);
                 x += dx;
                 y += dy;
             }
@@ -192,35 +235,101 @@ class OthelloGame {
     }
 
     async executeMoveAndAnimate(row, col) {
+        console.log(`Executing move at ${row},${col} for player ${this.currentPlayer}`);
+        
+        // Vérifier d'abord si le coup est valide
+        if (!this.isValidMove(row, col)) {
+            console.log("Coup invalide détecté");
+            return;
+        }
+
+        // Sauvegarder l'état du plateau avant le coup
+        const previousBoard = this.board.map(row => [...row]);
+        
+        // Obtenir les pièces à retourner
         const piecesToFlip = this.getPiecesToFlip(row, col);
+        console.log("Pieces to flip:", piecesToFlip);
+        
+        if (piecesToFlip.length === 0) {
+            console.log("Aucun pion à retourner pour ce coup");
+            return;
+        }
+
+        // Vérifier que tous les pions à retourner existent
+        for (const [r, c] of piecesToFlip) {
+            if (this.board[r][c] === null) {
+                console.log("Erreur: tentative de retourner un pion inexistant");
+                return;
+            }
+        }
+
+        // Placer la nouvelle pièce
         this.board[row][col] = this.currentPlayer;
 
-        // Ajouter le coup à l'historique
+        // Ajouter le coup à l'historique avec l'état précédent
         this.moveHistory.push({
             row,
             col,
             player: this.currentPlayer,
             flipped: piecesToFlip,
-            board: this.board.map(row => [...row])
+            board: previousBoard
         });
 
-        // Animation de pose de la pièce
+        // Mettre à jour l'affichage immédiatement pour la nouvelle pièce
         const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
-        const piece = document.createElement('div');
-        piece.className = `piece ${this.currentPlayer} placing`;
-        cell.appendChild(piece);
-        this.playSound('place');
+        if (cell) {
+            const existingPiece = cell.querySelector('.piece');
+            if (existingPiece) {
+                existingPiece.remove();
+            }
+            const piece = document.createElement('div');
+            piece.className = `piece ${this.currentPlayer} placing`;
+            cell.appendChild(piece);
+            this.playSound('place');
 
-        // Retirer la classe placing après l'animation
-        setTimeout(() => {
-            piece.classList.remove('placing');
-        }, 300); // 300ms = durée de l'animation
-
-        // Animation de retournement des pièces
-        for (const [r, c] of piecesToFlip) {
-            await this.flipPiece(r, c);
+            // Retirer la classe placing après l'animation
+            setTimeout(() => {
+                piece.classList.remove('placing');
+            }, 300);
         }
 
+        // Retourner les pièces une par une
+        for (const [r, c] of piecesToFlip) {
+            const flipCell = document.querySelector(`[data-row="${r}"][data-col="${c}"]`);
+            if (flipCell) {
+                const flipPiece = flipCell.querySelector('.piece');
+                if (flipPiece) {
+                    // Ajouter la classe d'animation
+                    flipPiece.classList.add('flipping');
+                    this.playSound('flip');
+
+                    // Attendre la fin de l'animation
+                    await new Promise(resolve => {
+                        setTimeout(() => {
+                            // Mettre à jour le plateau
+                            this.board[r][c] = this.currentPlayer;
+                            // Mettre à jour l'affichage
+                            flipPiece.className = `piece ${this.currentPlayer}`;
+                            resolve();
+                        }, 300);
+                    });
+                }
+            }
+        }
+
+        // Vérifier que tous les pions ont été correctement retournés
+        for (const [r, c] of piecesToFlip) {
+            if (this.board[r][c] !== this.currentPlayer) {
+                console.log("Erreur: un pion n'a pas été correctement retourné");
+                // Restaurer l'état précédent
+                this.board = previousBoard;
+                this.moveHistory.pop();
+                this.renderBoard();
+                return;
+            }
+        }
+
+        // Mettre à jour le joueur actuel et le plateau
         this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
         this.updateValidMoves();
         this.updateScores();
@@ -235,19 +344,37 @@ class OthelloGame {
             } else {
                 this.renderBoard();
             }
-        } else if (this.gameMode !== 'pvp' && this.currentPlayer === 'white') {
-            // C'est le tour de l'IA
-            setTimeout(() => this.makeAIMove(), 500);
+        } else if (this.gameMode.startsWith('ai-')) {
+            // Si on est en mode IA et que c'est le tour des blancs
+            if (this.currentPlayer === 'white') {
+                this.updateValidMoves();
+                // Attendre que toutes les animations soient terminées avant que l'IA joue
+                await new Promise(resolve => setTimeout(resolve, 800));
+                this.makeAIMove();
+            }
         }
     }
 
     async makeAIMove() {
-        if (this.isAIThinking) return;
+        if (this.isAIThinking) {
+            console.log("AI is already thinking, skipping move");
+            return;
+        }
         this.isAIThinking = true;
 
         try {
+            console.log("Tour de l'IA - Mode:", this.gameMode);
+            console.log("Valid moves available:", Array.from(this.validMoves));
+            
+            // Vérifier que l'IA a des coups valides
+            if (this.validMoves.size === 0) {
+                console.log("L'IA n'a pas de coups valides");
+                return;
+            }
+
             let bestMove;
-            const difficulty = this.gameMode.split('-')[1]; // 'ai-easy' -> 'easy'
+            const difficulty = this.gameMode.split('-')[1];
+            console.log("Difficulté de l'IA:", difficulty);
             
             switch (difficulty) {
                 case 'easy':
@@ -264,8 +391,13 @@ class OthelloGame {
             }
 
             if (bestMove) {
+                console.log("L'IA joue en", bestMove.row, bestMove.col);
                 await this.executeMoveAndAnimate(bestMove.row, bestMove.col);
+            } else {
+                console.log("Aucun coup trouvé pour l'IA");
             }
+        } catch (error) {
+            console.error("Erreur lors du coup de l'IA:", error);
         } finally {
             this.isAIThinking = false;
         }
@@ -283,25 +415,66 @@ class OthelloGame {
     getMediumAIMove() {
         const moves = Array.from(this.validMoves).map(move => {
             const [row, col] = move.split(',').map(Number);
-            return { row, col, score: this.evaluateMove(row, col) };
+            return { 
+                row, 
+                col, 
+                score: this.evaluateMoveMedium(row, col) 
+            };
         });
 
         if (moves.length === 0) return null;
 
-        // 70% du temps, choisir le meilleur coup
-        if (Math.random() < 0.7) {
+        // 80% du temps, choisir le meilleur coup
+        if (Math.random() < 0.8) {
             return moves.reduce((best, move) => 
                 move.score > best.score ? move : best
             , moves[0]);
         }
-        // 30% du temps, coup aléatoire
-        return moves[Math.floor(Math.random() * moves.length)];
+        // 20% du temps, coup aléatoire parmi les 3 meilleurs coups
+        moves.sort((a, b) => b.score - a.score);
+        const topMoves = moves.slice(0, Math.min(3, moves.length));
+        return topMoves[Math.floor(Math.random() * topMoves.length)];
+    }
+
+    evaluateMoveMedium(row, col) {
+        let score = 0;
+        
+        // Matrice de poids pour chaque position
+        const weights = [
+            [100, -20, 10, 5, 5, 10, -20, 100],
+            [-20, -50, -2, -2, -2, -2, -50, -20],
+            [10, -2, -1, -1, -1, -1, -2, 10],
+            [5, -2, -1, -1, -1, -1, -2, 5],
+            [5, -2, -1, -1, -1, -1, -2, 5],
+            [10, -2, -1, -1, -1, -1, -2, 10],
+            [-20, -50, -2, -2, -2, -2, -50, -20],
+            [100, -20, 10, 5, 5, 10, -20, 100]
+        ];
+
+        // Bonus pour la position
+        score += weights[row][col];
+
+        // Nombre de pièces retournées
+        const piecesToFlip = this.getPiecesToFlip(row, col);
+        score += piecesToFlip.length * 10;
+
+        // Bonus pour la mobilité (nombre de coups valides après ce coup)
+        const tempBoard = this.board.map(row => [...row]);
+        tempBoard[row][col] = this.currentPlayer;
+        for (const [r, c] of piecesToFlip) {
+            tempBoard[r][c] = this.currentPlayer;
+        }
+        const nextPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+        const opponentMoves = this.getValidMovesForBoard(tempBoard, nextPlayer).length;
+        score -= opponentMoves * 5;  // Pénaliser les coups qui donnent beaucoup d'options à l'adversaire
+
+        return score;
     }
 
     getHardAIMove() {
         const moves = Array.from(this.validMoves).map(move => {
             const [row, col] = move.split(',').map(Number);
-            return { row, col, score: this.evaluateMove(row, col) };
+            return { row, col, score: this.evaluateMoveHard(row, col) };
         });
 
         if (moves.length === 0) return null;
@@ -312,14 +485,50 @@ class OthelloGame {
         , moves[0]);
     }
 
-    evaluateMove(row, col) {
+    evaluateMoveHard(row, col) {
         let score = 0;
         
+        // Matrice de poids pour chaque position
+        const weights = [
+            [100, -20, 10, 5, 5, 10, -20, 100],
+            [-20, -50, -2, -2, -2, -2, -50, -20],
+            [10, -2, -1, -1, -1, -1, -2, 10],
+            [5, -2, -1, -1, -1, -1, -2, 5],
+            [5, -2, -1, -1, -1, -1, -2, 5],
+            [10, -2, -1, -1, -1, -1, -2, 10],
+            [-20, -50, -2, -2, -2, -2, -50, -20],
+            [100, -20, 10, 5, 5, 10, -20, 100]
+        ];
+
+        // Bonus pour la position
+        score += weights[row][col];
+
+        // Nombre de pièces retournées
+        const piecesToFlip = this.getPiecesToFlip(row, col);
+        score += piecesToFlip.length * 10;
+
+        // Évaluer la stabilité des pièces
+        const tempBoard = this.board.map(row => [...row]);
+        tempBoard[row][col] = this.currentPlayer;
+        for (const [r, c] of piecesToFlip) {
+            tempBoard[r][c] = this.currentPlayer;
+        }
+
+        // Évaluer la mobilité future
+        const nextPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+        const opponentMoves = this.getValidMovesForBoard(tempBoard, nextPlayer).length;
+        const myMoves = this.getValidMovesForBoard(tempBoard, this.currentPlayer).length;
+        
+        // Pénaliser les coups qui donnent beaucoup d'options à l'adversaire
+        score -= opponentMoves * 8;
+        // Bonus pour les coups qui donnent plus d'options au joueur
+        score += myMoves * 5;
+
         // Bonus pour les coins (positions stratégiques)
         if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
             score += 100;
         }
-        
+
         // Malus pour les cases adjacentes aux coins
         if ((row === 0 || row === 1 || row === 6 || row === 7) &&
             (col === 0 || col === 1 || col === 6 || col === 7)) {
@@ -327,20 +536,17 @@ class OthelloGame {
                 score -= 50;
             }
         }
-        
+
         // Bonus pour les bords
         if (row === 0 || row === 7 || col === 0 || col === 7) {
             score += 20;
         }
-        
-        // Nombre de pièces retournées
-        const piecesToFlip = this.getPiecesToFlip(row, col);
-        score += piecesToFlip.length * 10;
-        
+
         return score;
     }
 
     getPiecesToFlip(row, col) {
+        console.log(`Getting pieces to flip for move at ${row},${col}`);
         const piecesToFlip = [];
         const directions = [
             [-1, -1], [-1, 0], [-1, 1],
@@ -352,35 +558,31 @@ class OthelloGame {
             let x = row + dx;
             let y = col + dy;
             const tempPieces = [];
+            let foundOpponent = false;
 
             while (x >= 0 && x < 8 && y >= 0 && y < 8) {
-                if (this.board[x][y] === null) break;
-                if (this.board[x][y] === this.currentPlayer) {
-                    piecesToFlip.push(...tempPieces);
+                if (this.board[x][y] === null) {
                     break;
                 }
-                tempPieces.push([x, y]);
+                
+                if (this.board[x][y] === this.currentPlayer) {
+                    if (foundOpponent) {
+                        console.log(`Found pieces to flip in direction ${dx},${dy}:`, tempPieces);
+                        piecesToFlip.push(...tempPieces);
+                    }
+                    break;
+                } else {
+                    foundOpponent = true;
+                    tempPieces.push([x, y]);
+                }
+                
                 x += dx;
                 y += dy;
             }
         }
+
+        console.log("All pieces to flip:", piecesToFlip);
         return piecesToFlip;
-    }
-
-    async flipPiece(row, col) {
-        return new Promise(resolve => {
-            const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
-            const piece = cell.querySelector('.piece');
-            
-            piece.classList.add('flipping');
-            this.board[row][col] = this.currentPlayer;
-            this.playSound('flip');
-
-            setTimeout(() => {
-                piece.className = `piece ${this.currentPlayer}`;
-                resolve();
-            }, 300);
-        });
     }
 
     updateScores() {
@@ -448,6 +650,7 @@ class OthelloGame {
         this.moveHistory = [];
         this.initializeBoard();
         this.updateValidMoves();
+        console.log("Jeu réinitialisé - Mode:", this.gameMode);
     }
 
     playSound(soundName) {
@@ -468,10 +671,33 @@ class OthelloGame {
     undoLastMove() {
         if (this.moveHistory.length === 0) return;
         
-        const lastMove = this.moveHistory.pop();
-        this.board = lastMove.board.map(row => [...row]);
-        this.currentPlayer = lastMove.player;
+        // Trouver le dernier coup du joueur humain (noir)
+        let lastHumanMove = null;
+        for (let i = this.moveHistory.length - 1; i >= 0; i--) {
+            if (this.moveHistory[i].player === 'black') {
+                lastHumanMove = this.moveHistory[i];
+                // Supprimer ce coup et tous les coups suivants (y compris les coups de l'IA)
+                this.moveHistory = this.moveHistory.slice(0, i);
+                break;
+            }
+        }
+        
+        if (!lastHumanMove) {
+            console.log("Aucun coup humain à annuler");
+            return;
+        }
+
+        // Restaurer l'état du plateau AVANT le coup humain
+        this.board = lastHumanMove.board.map(row => [...row]);
+        this.currentPlayer = 'black'; // Revenir au tour du joueur humain
         this.updateValidMoves();
+        
+        // Si le joueur n'a pas de coups valides, fin de partie
+        if (this.validMoves.size === 0) {
+            this.showGameOver();
+            return;
+        }
+        
         this.updateScores();
         this.renderBoard();
     }
@@ -634,6 +860,20 @@ class OthelloGame {
             }
         }
         return piecesToFlip;
+    }
+
+    logGameState() {
+        console.log('État du jeu:', {
+            currentPlayer: this.currentPlayer,
+            gameMode: this.gameMode,
+            isAIThinking: this.isAIThinking,
+            validMoves: Array.from(this.validMoves),
+            isAITurn: this.isAITurn()
+        });
+    }
+
+    isAITurn() {
+        return this.gameMode.startsWith('ai-') && this.currentPlayer === 'white';
     }
 }
 
