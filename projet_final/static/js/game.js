@@ -376,6 +376,7 @@ class OthelloGame {
             const difficulty = this.gameMode.split('-')[1];
             console.log("Difficulté de l'IA:", difficulty);
             
+            // Calculer le coup de l'IA sans l'exécuter
             switch (difficulty) {
                 case 'easy':
                     bestMove = this.getRandomMove();
@@ -391,7 +392,8 @@ class OthelloGame {
             }
 
             if (bestMove) {
-                console.log("L'IA joue en", bestMove.row, bestMove.col);
+                console.log("L'IA a choisi son coup:", bestMove.row, bestMove.col);
+                // Maintenant que le coup est choisi, on peut l'exécuter avec les animations
                 await this.executeMoveAndAnimate(bestMove.row, bestMove.col);
             } else {
                 console.log("Aucun coup trouvé pour l'IA");

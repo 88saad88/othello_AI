@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Othello - Jeu en Ligne</title>
+    <title>Othello - Online Game</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
@@ -11,58 +11,58 @@
         <h1>Othello</h1>
         <div class="game-info">
             <div class="score">
-                <div class="player black">Noir: <span id="black-score">2</span></div>
-                <div class="player white">Blanc: <span id="white-score">2</span></div>
+                <div class="player black">Black: <span id="black-score">2</span></div>
+                <div class="player white">White: <span id="white-score">2</span></div>
             </div>
-            <div class="current-player">Tour du joueur: <span id="current-player">Noir</span></div>
+            <div class="current-player">Current player: <span id="current-player">Black</span></div>
         </div>
 
         <div class="game-modes">
-            <button id="pvp-btn" class="mode-btn active">Joueur vs Joueur</button>
-            <button id="ai-easy-btn" class="mode-btn">IA Facile</button>
-            <button id="ai-medium-btn" class="mode-btn">IA Moyenne</button>
-            <button id="ai-hard-btn" class="mode-btn">IA Difficile</button>
+            <button id="pvp-btn" class="mode-btn active">Player vs Player</button>
+            <button id="ai-easy-btn" class="mode-btn">Easy AI</button>
+            <button id="ai-medium-btn" class="mode-btn">Medium AI</button>
+            <button id="ai-hard-btn" class="mode-btn">Hard AI</button>
         </div>
 
         <div class="board" id="game-board">
-            <!-- Le plateau sera généré dynamiquement en JavaScript -->
+            <!-- Board will be generated dynamically in JavaScript -->
         </div>
 
         <div class="controls">
-            <button id="restart-btn">Nouvelle Partie</button>
-            <button id="undo-btn">Annuler le coup</button>
-            <button id="hint-btn">Suggestion</button>
-            <button id="sound-btn">🔊 Son</button>
-            <button id="theme-btn">🌙 Thème</button>
-            <button id="voice-btn">🎤 Reconnaissance Vocale</button>
+            <button id="restart-btn">New Game</button>
+            <button id="undo-btn">Undo Move</button>
+            <button id="hint-btn">Hint</button>
+            <button id="sound-btn">🔊 Sound</button>
+            <button id="theme-btn">🌙 Theme</button>
+            <button id="voice-btn">🎤 Voice Recognition</button>
         </div>
 
-        <!-- Indicateur d'écoute -->
+        <!-- Listening indicator -->
         <div id="listening-indicator" style="display: none; text-align: center; margin-top: 1rem; color: red; font-weight: bold;">
-            🎙️ Écoute en cours...
+            🎙️ Listening...
         </div>
 
         <div class="game-status">
             <div id="status-message"></div>
             <div class="move-history" id="move-history">
-                <!-- L'historique des coups sera ajouté ici -->
+                <!-- Move history will be added here -->
             </div>
         </div>
     </div>
 
-    <!-- Modal de fin de jeu -->
+    <!-- Game over modal -->
     <div id="game-over-modal" class="modal">
         <div class="modal-content">
-            <h2 class="modal-title">Partie Terminée</h2>
+            <h2 class="modal-title">Game Over</h2>
             <p class="modal-message" id="game-over-message"></p>
             <div class="modal-buttons">
-                <button class="modal-button primary" id="new-game-modal-btn">Nouvelle Partie</button>
-                <button class="modal-button secondary" id="close-modal-btn">Fermer</button>
+                <button class="modal-button primary" id="new-game-modal-btn">New Game</button>
+                <button class="modal-button secondary" id="close-modal-btn">Close</button>
             </div>
         </div>
     </div>
 
-    <!-- Effets sonores (optionnels) -->
+    <!-- Sound effects (optional) -->
     <audio id="place-sound" class="sound-effect" preload="none">
         <source src="{{ url_for('static', filename='sounds/place.mp3') }}" type="audio/mpeg">
     </audio>
@@ -75,30 +75,30 @@
 
     <script src="{{ url_for('static', filename='js/game.js') }}"></script>
     <script>
-        let isListening = false; // Indicateur pour savoir si l'écoute est active
+        let isListening = false; // Indicator for active listening
         const voiceBtn = document.getElementById('voice-btn');
         const listeningIndicator = document.getElementById('listening-indicator');
-        let othelloGameInstance = null; // Référence à l'instance du jeu
+        let othelloGameInstance = null; // Game instance reference
 
         document.addEventListener('DOMContentLoaded', () => {
-            // Initialiser l'instance du jeu
+            // Initialize game instance
             othelloGameInstance = new OthelloGame();
         });
 
         voiceBtn.addEventListener('click', () => {
-            isListening = !isListening; // Basculer l'état d'écoute
+            isListening = !isListening; // Toggle listening state
             if (isListening) {
                 listeningIndicator.style.display = 'block';
-                voiceBtn.textContent = '🛑 Arrêter Reconnaissance Vocale';
+                voiceBtn.textContent = '🛑 Stop Voice Recognition';
                 startListening();
             } else {
                 listeningIndicator.style.display = 'none';
-                voiceBtn.textContent = '🎤 Reconnaissance Vocale';
+                voiceBtn.textContent = '🎤 Voice Recognition';
             }
         });
 
         function startListening() {
-            if (!isListening) return; // Arrêter si l'écoute est désactivée
+            if (!isListening) return; // Stop if listening is disabled
 
             fetch('/api/voice', { method: 'POST' })
                 .then(response => response.json())
@@ -107,26 +107,26 @@
                         const row = data.row;
                         const col = data.col;
 
-                        // Appeler la méthode du jeu pour exécuter le mouvement
+                        // Call game method to execute move
                         if (othelloGameInstance) {
-                            console.log(`Appel de executeMoveAndAnimate avec row=${row}, col=${col}`);
+                            console.log(`Calling executeMoveAndAnimate with row=${row}, col=${col}`);
                             othelloGameInstance.executeMoveAndAnimate(row, col);
                         } else {
-                            console.error("Instance du jeu non initialisée.");
+                            console.error("Game instance not initialized.");
                         }
                     } else {
-                        console.error('Erreur : ' + data.message);
+                        console.error('Error: ' + data.message);
                     }
 
-                    // Relancer l'écoute si toujours actif
+                    // Restart listening if still active
                     if (isListening) {
                         startListening();
                     }
                 })
                 .catch(error => {
-                    console.error('Erreur lors de la reconnaissance vocale :', error);
+                    console.error('Error during voice recognition:', error);
 
-                    // Relancer l'écoute si toujours actif
+                    // Restart listening if still active
                     if (isListening) {
                         startListening();
                     }
