@@ -5,6 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Othello - Online Game</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="{{ url_for('static', filename='js/network.js') }}"></script>
 </head>
 <body>
     <div class="container">
@@ -17,11 +19,20 @@
             <div class="current-player">Current player: <span id="current-player">Black</span></div>
         </div>
 
-        <div class="game-modes">
+        <div class="main-mode-selector">
+            <button id="solo-mode-btn" class="main-mode-btn active">Solo Mode</button>
+            <button id="online-mode-btn" class="main-mode-btn">Online Mode</button>
+        </div>
+
+        <div class="game-modes" id="solo-modes">
             <button id="pvp-btn" class="mode-btn active">Player vs Player</button>
             <button id="ai-easy-btn" class="mode-btn">Easy AI</button>
             <button id="ai-medium-btn" class="mode-btn">Medium AI</button>
             <button id="ai-hard-btn" class="mode-btn">Hard AI</button>
+        </div>
+
+        <div class="game-modes" id="online-modes" style="display: none;">
+            <button id="online-pvp-btn" class="mode-btn active">Online PvP</button>
         </div>
 
         <div class="board" id="game-board">
@@ -35,6 +46,21 @@
             <button id="sound-btn">🔊 Sound</button>
             <button id="theme-btn">🌙 Theme</button>
             <button id="voice-btn">🎤 Voice Recognition</button>
+            <button id="resign-btn">Resign</button>
+            <button id="toggle-comms-btn">Toggle Comms Log</button>
+        </div>
+
+        <!-- Game Status and Initialization -->
+        <div class="game-init-status" style="text-align: center; margin-top: 10px;">
+            <div id="player-role"></div>
+            <div id="game-status-message">Waiting for players...</div>
+            <button id="init-game-btn" style="display: none; margin-top: 10px;">Initiate Game (P2)</button>
+        </div>
+
+        <!-- Communication Log Section -->
+        <div id="comms-log-section" style="display: none; margin-top: 20px; border-top: 1px solid #ccc; padding-top: 10px;">
+            <h3>Communication Log</h3>
+            <div id="comms-log" style="height: 200px; overflow-y: scroll; border: 1px solid #eee; padding: 10px; background-color: #f9f9f9; font-family: monospace; font-size: 0.9em;"></div>
         </div>
 
         <!-- Listening indicator -->
@@ -83,6 +109,15 @@
         document.addEventListener('DOMContentLoaded', () => {
             // Initialize game instance
             othelloGameInstance = new OthelloGame();
+
+            // Toggle communication log display
+            const toggleCommsBtn = document.getElementById('toggle-comms-btn');
+            const commsLogSection = document.getElementById('comms-log-section');
+            
+            toggleCommsBtn.addEventListener('click', () => {
+                const isHidden = commsLogSection.style.display === 'none';
+                commsLogSection.style.display = isHidden ? 'block' : 'none';
+            });
         });
 
         voiceBtn.addEventListener('click', () => {
