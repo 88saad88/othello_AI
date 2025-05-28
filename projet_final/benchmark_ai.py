@@ -1,6 +1,6 @@
 import numpy as np
 import time
-from othello_tflite import OthelloTFLiteAI
+from AI import OthelloAI
 import matplotlib.pyplot as plt
 import seaborn as sns
 
@@ -8,7 +8,7 @@ class OthelloBenchmark:
     def __init__(self):
         self.board = np.zeros((8, 8))
         self.initialize_board()
-        self.tflite_ai = OthelloTFLiteAI("othello_model.tflite")
+        # Removed: self.tflite_ai = OthelloTFLiteAI("othello_model.tflite")
         
     def initialize_board(self):
         self.board = np.zeros((8, 8))
@@ -133,63 +133,23 @@ class OthelloBenchmark:
                 best_move = move
         return best_move
 
-    def get_tflite_move(self, player):
-        valid_moves = self.get_valid_moves(player)
-        if not valid_moves:
-            return None
-
-        board_for_ai = self.board.copy()
-        if player == -1:
-            board_for_ai = -board_for_ai
-
-        # Obtenir les probabilités du modèle
-        probabilities = self.tflite_ai.predict_next_move_probabilities(board_for_ai)
-        
-        # Convertir en tableau numpy si nécessaire
-        if not isinstance(probabilities, np.ndarray):
-            probabilities = np.array(probabilities)
-            
-        # Reshape en 8x8 et normaliser
-        if probabilities.ndim == 1:
-            probabilities = probabilities.reshape(8, 8)
-            
-        # Normaliser les probabilités pour les coups valides uniquement
-        valid_probs = np.zeros_like(probabilities)
-        for move in valid_moves:
-            valid_probs[move[0], move[1]] = probabilities[move[0], move[1]]
-            
-        # Si toutes les probabilités sont 0, utiliser une stratégie de secours
-        if np.sum(valid_probs) == 0:
-            # Utiliser une stratégie basée sur la position
-            weights = [
-                [120, -20,  20,   5,   5,  20, -20, 120],
-                [-20, -40,  -5,  -5,  -5,  -5, -40, -20],
-                [ 20,  -5,  15,   3,   3,  15,  -5,  20],
-                [  5,  -5,   3,   3,   3,   3,  -5,   5],
-                [  5,  -5,   3,   3,   3,   3,  -5,   5],
-                [ 20,  -5,  15,   3,   3,  15,  -5,  20],
-                [-20, -40,  -5,  -5,  -5,  -5, -40, -20],
-                [120, -20,  20,   5,   5,  20, -20, 120]
-            ]
-            best_score = float('-inf')
-            best_move = None
-            for move in valid_moves:
-                score = weights[move[0]][move[1]]
-                if score > best_score:
-                    best_score = score
-                    best_move = move
-            return best_move
-            
-        # Sinon, utiliser les probabilités du modèle
-        best_prob = float('-inf')
-        best_move = None
-        for move in valid_moves:
-            prob = valid_probs[move[0], move[1]]
-            if prob > best_prob:
-                best_prob = prob
-                best_move = move
-                
-        return best_move
+    def get_new_tflite_move(self, player):
+        board = []
+        for i in range(8):
+            row = []
+            for j in range(8):
+                if self.board[i][j] == -1:
+                    row.append('black')
+                elif self.board[i][j] == 1:
+                    row.append('white')
+                else:
+                    row.append(None)
+            board.append(row)
+        player_str = 'black' if player == -1 else 'white'
+        ai = OthelloAI(board, player_str)
+        move = ai.get_hard_ai_move()
+        print(f"[DEBUG] tflite AI ({player_str}) move: {move}")
+        return move  # Will be None if no moves
 
     def get_ntest_move(self, player):
         valid_moves = self.get_valid_moves(player)
@@ -308,7 +268,7 @@ class OthelloBenchmark:
             elif ai_type == "hard":
                 move = self.get_hard_move(current_player)
             elif ai_type == "tflite":
-                move = self.get_tflite_move(current_player)
+                move = self.get_new_tflite_move(current_player)
             elif ai_type == "ntest":
                 move = self.get_ntest_move(current_player)
             end_time = time.time()
@@ -354,138 +314,107 @@ class OthelloBenchmark:
 
         ai_types = ["random", "medium", "hard", "tflite", "ntest"]
         total_games = 0
-        
         print("Démarrage du benchmark...")
         for ai1 in ai_types:
             for ai2 in ai_types:
                 if ai1 != ai2:
-                    games_per_pair = num_games // 10
+                    games_per_pair = num_games // 2
                     print(f"\n{ai1} vs {ai2}: {games_per_pair} parties")
                     for game in range(games_per_pair):
                         winner, game_stats = self.play_game(ai1, ai2)
-                        
                         if winner != "draw":
                             results[winner]["wins"] += 1
                             print(f"Partie {game+1}: {winner} gagne")
                         else:
                             print(f"Partie {game+1}: Égalité")
-                        
-                        # Accumuler les statistiques
                         for ai in [ai1, ai2]:
                             for stat in ["time", "pieces", "corners", "mobility"]:
                                 results[ai][stat].extend(game_stats[ai][stat])
-                        
                         total_games += 1
 
         print(f"\nBenchmark terminé : {total_games} parties jouées")
         return results
 
     def plot_results(self, results):
-        # Create a figure with 5 subplots in a row and extra space at bottom for legend
-        fig = plt.figure(figsize=(35, 12))
-        gs = fig.add_gridspec(2, 5, height_ratios=[4, 1], hspace=0.5, wspace=0.4)
-        
-        # Create subplots
-        ax1 = fig.add_subplot(gs[0, 0])
-        ax2 = fig.add_subplot(gs[0, 1])
-        ax3 = fig.add_subplot(gs[0, 2])
-        ax4 = fig.add_subplot(gs[0, 3])
-        ax5 = fig.add_subplot(gs[0, 4])
-        
-        # General style
-        plt.style.use('default')
-        
+        import matplotlib.pyplot as plt
+        import numpy as np
+
+        ai_labels = ["Random", "Medium", "Hard", "Othelai", "NTest"]
+        ai_keys = ["random", "medium", "hard", "tflite", "ntest"]
+
+        # Define a solid color for each subplot
+        subplot_colors = ["#1f77b4", "#2ca02c", "#ff7f0e", "#9467bd"]
+
+        # Reduce width by 1/5 and increase height by 30%
+        fig, axs = plt.subplots(4, 1, figsize=(8, 23.4), constrained_layout=True)
+
         # 1. Win rate
-        wins = [results[ai]["wins"] for ai in ["random", "medium", "hard", "tflite", "ntest"]]
-        bars1 = ax1.bar(["Random", "Medium", "Hard", "TFLite", "NTest"], wins, color='#1f77b4', width=0.8)
-        ax1.set_title("Total Wins", pad=40, fontsize=24, fontweight='bold')
-        ax1.set_ylabel("Number of Wins", fontsize=20)
-        ax1.tick_params(axis='x', rotation=45, labelsize=16)
-        ax1.tick_params(axis='y', labelsize=16)
-        ax1.set_ylim(0, max(wins) * 1.15)  # Add 15% space for labels
+        wins = [results[ai]["wins"] for ai in ai_keys]
+        bars1 = axs[0].bar(ai_labels, wins, width=0.8, color=subplot_colors[0])
+        axs[0].set_title("Total Wins", fontsize=16, fontweight='bold')
+        axs[0].set_ylabel("Wins", fontsize=12)
+        axs[0].tick_params(axis='x', rotation=0, labelsize=10)
+        axs[0].tick_params(axis='y', labelsize=10)
+        axs[0].set_ylim(0, max(wins) * 1.15 if max(wins) > 0 else 1)
         for bar in bars1:
             height = bar.get_height()
-            ax1.text(bar.get_x() + bar.get_width()/2., height,
+            axs[0].text(bar.get_x() + bar.get_width()/2., height,
                     f'{int(height)}',
-                    ha='center', va='bottom', fontsize=18)
-        
+                    ha='center', va='bottom', fontsize=11)
+
         # 2. Average thinking time
-        times = [np.mean(results[ai]["time"]) for ai in ["random", "medium", "hard", "tflite", "ntest"]]
-        bars2 = ax2.bar(["Random", "Medium", "Hard", "TFLite", "NTest"], times, color='#2ca02c', width=0.8)
-        ax2.set_title("Average Thinking Time", pad=40, fontsize=24, fontweight='bold')
-        ax2.set_ylabel("Seconds", fontsize=20)
-        ax2.tick_params(axis='x', rotation=45, labelsize=16)
-        ax2.tick_params(axis='y', labelsize=16)
-        ax2.set_ylim(0, max(times) * 1.15)
+        times = [np.mean(results[ai]["time"]) if results[ai]["time"] else 0 for ai in ai_keys]
+        bars2 = axs[1].bar(ai_labels, times, width=0.8, color=subplot_colors[1])
+        axs[1].set_title("Average Thinking Time", fontsize=16, fontweight='bold')
+        axs[1].set_ylabel("Seconds", fontsize=12)
+        axs[1].tick_params(axis='x', rotation=0, labelsize=10)
+        axs[1].tick_params(axis='y', labelsize=10)
+        axs[1].set_ylim(0, max(times) * 1.15 if max(times) > 0 else 1)
         for bar in bars2:
             height = bar.get_height()
-            ax2.text(bar.get_x() + bar.get_width()/2., height,
+            axs[1].text(bar.get_x() + bar.get_width()/2., height,
                     f'{height:.3f}s',
-                    ha='center', va='bottom', fontsize=18)
-        
-        # 3. Average pieces captured
-        pieces = [np.mean(results[ai]["pieces"]) for ai in ["random", "medium", "hard", "tflite", "ntest"]]
-        bars3 = ax3.bar(["Random", "Medium", "Hard", "TFLite", "NTest"], pieces, color='#ff7f0e', width=0.8)
-        ax3.set_title("Average Pieces Captured", pad=40, fontsize=24, fontweight='bold')
-        ax3.set_ylabel("Pieces", fontsize=20)
-        ax3.tick_params(axis='x', rotation=45, labelsize=16)
-        ax3.tick_params(axis='y', labelsize=16)
-        ax3.set_ylim(0, max(pieces) * 1.15)
+                    ha='center', va='bottom', fontsize=11)
+
+        # 3. Average corners captured
+        corners = [np.mean(results[ai]["corners"]) if results[ai]["corners"] else 0 for ai in ai_keys]
+        bars3 = axs[2].bar(ai_labels, corners, width=0.8, color=subplot_colors[2])
+        axs[2].set_title("Average Corners Captured", fontsize=16, fontweight='bold')
+        axs[2].set_ylabel("Corners", fontsize=12)
+        axs[2].tick_params(axis='x', rotation=0, labelsize=10)
+        axs[2].tick_params(axis='y', labelsize=10)
+        axs[2].set_ylim(0, max(corners) * 1.15 if max(corners) > 0 else 1)
         for bar in bars3:
             height = bar.get_height()
-            ax3.text(bar.get_x() + bar.get_width()/2., height,
-                    f'{height:.1f}',
-                    ha='center', va='bottom', fontsize=18)
-        
-        # 4. Corner capture rate
-        corners = [np.mean(results[ai]["corners"]) for ai in ["random", "medium", "hard", "tflite", "ntest"]]
-        bars4 = ax4.bar(["Random", "Medium", "Hard", "TFLite", "NTest"], corners, color='#d62728', width=0.8)
-        ax4.set_title("Average Corners Captured", pad=40, fontsize=24, fontweight='bold')
-        ax4.set_ylabel("Corners", fontsize=20)
-        ax4.tick_params(axis='x', rotation=45, labelsize=16)
-        ax4.tick_params(axis='y', labelsize=16)
-        ax4.set_ylim(0, max(corners) * 1.15)
+            axs[2].text(bar.get_x() + bar.get_width()/2., height,
+                    f'{height:.2f}',
+                    ha='center', va='bottom', fontsize=11)
+
+        # 4. Average mobility (number of moves available)
+        mobility = [np.mean(results[ai]["mobility"]) if results[ai]["mobility"] else 0 for ai in ai_keys]
+        bars4 = axs[3].bar(ai_labels, mobility, width=0.8, color=subplot_colors[3])
+        axs[3].set_title("Average Mobility (Moves Available)", fontsize=16, fontweight='bold')
+        axs[3].set_ylabel("Moves", fontsize=12)
+        axs[3].tick_params(axis='x', rotation=0, labelsize=10)
+        axs[3].tick_params(axis='y', labelsize=10)
+        axs[3].set_ylim(0, max(mobility) * 1.15 if max(mobility) > 0 else 1)
         for bar in bars4:
             height = bar.get_height()
-            ax4.text(bar.get_x() + bar.get_width()/2., height,
-                    f'{height:.1f}',
-                    ha='center', va='bottom', fontsize=18)
-        
-        # 5. Average mobility
-        mobility = [np.mean(results[ai]["mobility"]) for ai in ["random", "medium", "hard", "tflite", "ntest"]]
-        bars5 = ax5.bar(["Random", "Medium", "Hard", "TFLite", "NTest"], mobility, color='#9467bd', width=0.8)
-        ax5.set_title("Average Mobility", pad=40, fontsize=24, fontweight='bold')
-        ax5.set_ylabel("Valid Moves", fontsize=20)
-        ax5.tick_params(axis='x', rotation=45, labelsize=16)
-        ax5.tick_params(axis='y', labelsize=16)
-        ax5.set_ylim(0, max(mobility) * 1.15)
-        for bar in bars5:
-            height = bar.get_height()
-            ax5.text(bar.get_x() + bar.get_width()/2., height,
-                    f'{height:.1f}',
-                    ha='center', va='bottom', fontsize=18)
-        
-        # Add general title at the top
-        fig.suptitle("AI Performance Comparison", fontsize=28, fontweight='bold', y=0.98)
-        
-        # Add explanatory legend at the bottom spanning all columns
-        legend_ax = fig.add_subplot(gs[1, :])
-        legend_ax.axis('off')
-        legend_text = (
-            "AI Descriptions:  • Random: AI that plays randomly  • Medium: AI with basic strategy  • Hard: AI with advanced strategy  • TFLite: AI based on TensorFlow Lite  • NTest: AI with mobility strategy  |  "
-            "Mobility represents the number of valid moves available at each turn. Higher mobility means more strategic options."
-        )
-        legend_ax.text(0.5, 0.5, legend_text, ha='center', va='center', fontsize=18, 
-                      bbox=dict(facecolor='white', alpha=0.8, edgecolor='gray', boxstyle='round,pad=1'))
-        
-        # Adjust spacing
-        plt.tight_layout()
-        
-        # Save with better resolution
-        plt.savefig('ai_comparison.png', dpi=300, bbox_inches='tight', facecolor='white')
-        plt.close()
+            axs[3].text(bar.get_x() + bar.get_width()/2., height,
+                    f'{height:.2f}',
+                    ha='center', va='bottom', fontsize=11)
+
+        # No global title
+        # Add explanatory legend at the bottom
+        fig.text(0.5, 0.01,
+            "Random: Random moves | Medium: Weighted heuristic | Hard: Advanced heuristic | "
+            "Othelai: New AI from AI.py | NTest: Mobility-based AI",
+            ha='center', va='center', fontsize=13, color="#444444")
+
+        plt.savefig("benchmark.png", bbox_inches='tight')
+        plt.show()
 
 if __name__ == "__main__":
     benchmark = OthelloBenchmark()
-    results = benchmark.run_benchmark(num_games=100)
-    benchmark.plot_results(results) 
+    results = benchmark.run_benchmark(num_games=10)
+    benchmark.plot_results(results)
