@@ -4,6 +4,7 @@ import json
 from audio import obtenir_coordonnees
 from othello_tflite import OthelloTFLiteAI
 import numpy as np
+import time
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 app.config['SECRET_KEY'] = 'secret!'
@@ -11,7 +12,10 @@ socketio = SocketIO(app, cors_allowed_origins="*")  # Allow all origins for test
 
 # Game state - using a simple dictionary to map session IDs to game info/role
 games = {}
-# In a real application, you'd want a more robust game state management system
+MAX_PLAYERS = 2
+
+# Temporarily store player preferences (isServer) before role assignment
+# player_preferences = {}
 
 def parse_message(raw_message):
     """Parses a raw message string into a code and arguments."""
@@ -43,33 +47,71 @@ def index():
 @socketio.on('connect')
 def handle_connect():
     print(f'Client connected: {request.sid}')
-    # Assign player role based on number of connected clients
-    connected_clients = list(games.keys())
-    if len(connected_clients) < 2:
-        role = 'P1' if len(connected_clients) == 0 else 'P2'
-        games[request.sid] = {'role': role}
-        emit('role_assigned', {'role': role}, room=request.sid)
-        print(f'Assigned {role} to client {request.sid}')
+    
+    # Si le jeu est plein, remplacer le joueur le plus ancien
+    if len(games) >= MAX_PLAYERS:
+        # Trouver le joueur le plus ancien
+        oldest_player = min(games.items(), key=lambda x: x[1]['connected_at'])[0]
+        old_role = games[oldest_player]['role']
+        
+        # Déconnecter l'ancien joueur
+        emit('error', {'message': f'You have been replaced by a new player. You were {old_role}.'}, room=oldest_player)
+        del games[oldest_player]
+        print(f'Replaced oldest player {oldest_player} (was {old_role})')
+    
+    # Attribuer un rôle au nouveau joueur basé sur l'ordre de connexion
+    role = 'P1' if len(games) == 0 else 'P2'
+    games[request.sid] = {'role': role, 'connected_at': time.time()}
+    emit('role_assigned', {'role': role}, room=request.sid)
+    print(f'Assigned {role} to client {request.sid}')
 
-        if len(games) == 2:
-             print("Two players connected. Game can be initiated by P2.")
-             # Optionally notify both players that the other has connected
-             for sid, game_info in games.items():
-                 emit('game_ready', {'message': 'Both players connected. P2 can initiate the game.'}, room=sid)
-
-    else:
-        print(f'Client {request.sid} connected, but game is full.')
-        emit('error', {'message': 'Game is full.'}, room=request.sid)
+    # Si deux joueurs sont connectés, notifier les deux avec leurs rôles
+    if len(games) == 2:
+        print("Two players connected. Game can be initiated by P2.")
+        # Find P1 and P2 sids
+        p1_sid = None
+        p2_sid = None
+        for sid, game_info in games.items():
+            if game_info['role'] == 'P1':
+                p1_sid = sid
+            else:
+                p2_sid = sid
+                
+        # Notify P1 (Black) - waits for P2
+        emit('game_ready', {
+            'message': f'Both players connected. You are P1 (Black). Waiting for P2 to initiate.',
+            'role': 'P1'
+        }, room=p1_sid)
+        
+        # Notify P2 (White) - can initiate
+        emit('game_ready', {
+            'message': f'Both players connected. You are P2 (White). You can initiate the game.',
+            'role': 'P2'
+        }, room=p2_sid)
 
 @socketio.on('disconnect')
 def handle_disconnect():
     print(f'Client disconnected: {request.sid}')
+    
+    # Si le joueur était dans une partie
     if request.sid in games:
+        role = games[request.sid]['role']
         del games[request.sid]
-        # Notify remaining client that opponent disconnected
+        # Notifier l'autre joueur avec le rôle du joueur déconnecté
         for sid in games.keys():
-            emit('opponent_disconnected', {'message': 'Your opponent disconnected. Game aborted.'}, room=sid)
-        games.clear() # Clear game state if one player leaves
+            emit('opponent_disconnected', {
+                'message': f'Your opponent ({role}) disconnected. Game aborted.',
+                'disconnected_role': role
+            }, room=sid)
+        # Clear games dictionary if a player disconnects from a 2-player game
+        if len(games) < MAX_PLAYERS:
+             games.clear()
+
+    # Remove client from player_preferences - No longer needed, removing this part
+    # if request.sid in player_preferences:
+    #     del player_preferences[request.sid]
+    
+    print(f'Cleaned up state for client {request.sid}')
 
 @socketio.on('message')
 def handle_message(raw_message):

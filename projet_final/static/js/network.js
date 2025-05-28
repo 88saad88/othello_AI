@@ -3,12 +3,14 @@ class NetworkManager {
         this.socket = null;
         this.isConnected = false;
         this.role = null;  // 'P1' or 'P2'
+        this.isServer = false; // Nouvelle propriété pour indiquer si on est serveur
         this.onMoveReceived = null;
         this.onGameEnd = null;
         this.onError = null;
         this.onRoleAssigned = null;
         this.onGameInitiated = null; // New handler for code 0 response
         this.onGameReady = null; // New handler for 'game_ready' event from server
+        this.onServerStatusChanged = null; // Nouveau handler pour le changement de statut serveur
 
         // Get communication log element
         this.commsLogElement = document.getElementById('comms-log');
@@ -25,18 +27,26 @@ class NetworkManager {
         console.log(`[Comms Log] [${type.toUpperCase()}] ${message}`);
     }
 
-    connect() {
+    connect(isServer = false) {
         // Prevent multiple connections
         if (this.socket && this.socket.connected) {
             this.log('Already connected to server', 'info');
             return;
         }
 
-        this.socket = io('http://localhost:4321');
+        this.isServer = isServer;
+        // En local, on utilise toujours localhost
+        const serverUrl = 'http://localhost:4321';
+        this.socket = io(serverUrl);
 
         this.socket.on('connect', () => {
-            this.log('Connected to server', 'success');
+            this.log(`Connected to server as ${isServer ? 'server' : 'client'}`, 'success');
             this.isConnected = true;
+            if (this.onServerStatusChanged) {
+                this.onServerStatusChanged(isServer);
+            }
+            // Send the role preference to the server immediately after connecting
+            this.socket.emit('role_preference', { isServer: this.isServer });
         });
 
          this.socket.on('message', (rawMessage) => {
