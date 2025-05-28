@@ -154,7 +154,10 @@ class NetworkManager {
             case 0:
                 this.log('Received Game Initiated (Code 0)', 'info');
                 if (this.onGameInitiatedByOpponent) {
+                    console.log('CALLING onGameInitiatedByOpponent from NetworkManager');
                     this.onGameInitiatedByOpponent();
+                } else {
+                    console.log('onGameInitiatedByOpponent is not set!');
                 }
                 break;
             case 1:
@@ -163,7 +166,14 @@ class NetworkManager {
                     const playerProtocol = args[1];
                     this.log(`Received Move (Code 1): ${move} by ${playerProtocol}`, 'info');
                     if (this.onOpponentMoveReceived) {
-                        this.onOpponentMoveReceived(move, playerProtocol);
+                        console.log('CALLING onOpponentMoveReceived from NetworkManager');
+                        if (args.length >= 3) {
+                            this.onOpponentMoveReceived(move, playerProtocol, args[2]);
+                        } else {
+                            this.onOpponentMoveReceived(move, playerProtocol);
+                        }
+                    } else {
+                        console.log('onOpponentMoveReceived is not set!');
                     }
                     this.sendOK();
                 } else {
@@ -176,7 +186,10 @@ class NetworkManager {
                     const winner = args[0];
                     this.log(`Received Game End (Code 2). Winner: ${winner}`, 'info');
                     if (this.onGameEnded) {
+                        console.log('CALLING onGameEnded from NetworkManager');
                         this.onGameEnded(winner);
+                    } else {
+                        console.log('onGameEnded is not set!');
                     }
                     this.sendOK();
                 } else {
@@ -187,45 +200,63 @@ class NetworkManager {
             case 3:
                 this.log('Received Resign (Code 3)', 'info');
                 if (this.onOpponentResigned) {
+                    console.log('CALLING onOpponentResigned from NetworkManager');
                     this.onOpponentResigned();
+                } else {
+                    console.log('onOpponentResigned is not set!');
                 }
                 this.sendOK();
                 break;
             case 4:
                 this.log('Received Timeout Claim (Code 4)', 'info');
                 if (this.onOpponentClaimedTimeout) {
+                    console.log('CALLING onOpponentClaimedTimeout from NetworkManager');
                     this.onOpponentClaimedTimeout();
+                } else {
+                    console.log('onOpponentClaimedTimeout is not set!');
                 }
                 this.sendOK();
                 break;
             case -1:
                 this.log('Received OK acknowledgment (Code -1)', 'success');
                 if (this.onOK) {
+                    console.log('CALLING onOK from NetworkManager');
                     this.onOK();
+                } else {
+                    console.log('onOK is not set!');
                 }
                 break;
             case -2:
                 this.log('Received Internal Error (Code -2)', 'error');
                 if (this.onInternalError) {
+                    console.log('CALLING onInternalError from NetworkManager');
                     this.onInternalError();
                 } else if (this.onError) {
                     this.onError('Opponent reported internal error');
+                } else {
+                    console.log('onInternalError is not set!');
                 }
                 break;
             case -3:
                 this.log('Received Illegal Move (Code -3)', 'warning');
                 if (this.onIllegalMove) {
+                    console.log('CALLING onIllegalMove from NetworkManager');
                     this.onIllegalMove();
                 } else if (this.onError) {
                     this.onError('Your last move was illegal');
+                } else {
+                    console.log('onIllegalMove is not set!');
                 }
                 break;
             case -5:
                 this.log('Received Message Misunderstood (Code -5)', 'warning');
                 if (this.onMessageMisunderstood) {
+                    console.log('CALLING onMessageMisunderstood from NetworkManager');
                     this.onMessageMisunderstood();
                 } else if (this.onError) {
                     this.onError('Opponent misunderstood your last message');
+                } else {
+                    console.log('onMessageMisunderstood is not set!');
                 }
                 break;
             case -6:
@@ -234,7 +265,10 @@ class NetworkManager {
                     const player = args[1];
                     this.log(`Received Move Lost (Code -6) for move ${move} by ${player}`, 'warning');
                     if (this.onMoveLost) {
+                        console.log('CALLING onMoveLost from NetworkManager');
                         this.onMoveLost(move, player);
+                    } else {
+                        console.log('onMoveLost is not set!');
                     }
                 } else {
                     this.log(`Received malformed Move Lost message (Code -6) with args: ${args.join('|')}`, 'error');
@@ -244,9 +278,12 @@ class NetworkManager {
             case -7:
                 this.log('Received Game Aborted (Code -7)', 'warning');
                 if (this.onGameAborted) {
+                    console.log('CALLING onGameAborted from NetworkManager');
                     this.onGameAborted();
                 } else if (this.onGameEnd) {
                     this.onGameEnd('ABORTED');
+                } else {
+                    console.log('onGameAborted is not set!');
                 }
                 break;
             default:

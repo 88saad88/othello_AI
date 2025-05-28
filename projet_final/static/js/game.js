@@ -12,7 +12,8 @@ class OthelloGame {
         this.validMoves = new Set();
         this.isAIThinking = false;
         this.soundEnabled = true;
-        this.networkManager = null;
+        this.networkManager = new NetworkManager();
+        this.setupNetworkHandlers();
         this.isServer = false; // Nouvelle propriété pour suivre le statut serveur
         
         // Get references to status elements
@@ -32,10 +33,6 @@ class OthelloGame {
         this.updateValidMoves(); 
         this.setupEventListeners();
         
-        // NetworkManager will be initialized when online mode is selected
-        // this.networkManager = new NetworkManager(); // Removed from constructor
-        // this.setupNetworkHandlers(); // Removed from constructor
-
         console.log('Jeu initialisé avec succès!');
         this.gameStatusMessageElement.textContent = "Select game mode to start...";
     }
@@ -44,7 +41,6 @@ class OthelloGame {
         // Créer des pools de sons pour permettre la lecture simultanée
         this.soundPools = {
             place: Array(3).fill().map(() => new Audio('/static/sounds/place.mp3')),
-            flip: Array(3).fill().map(() => new Audio('/static/sounds/flip.mp3')),
             gameOver: [new Audio('/static/sounds/game-over.mp3')]
         };
         
@@ -143,25 +139,15 @@ class OthelloGame {
         
         // Update network connection
         if (mode === 'online') {
-            // Initialize NetworkManager and setup handlers ONLY when online mode is selected
             if (!this.networkManager) {
-                this.networkManager = new NetworkManager();
-                this.networkManager.onConnect = () => {
-                    console.log("NetworkManager connected, setting up handlers");
-                    this.setupNetworkHandlers();
-                };
+                this.setupNetworkHandlers();
             }
-            
-            // Ajouter les boutons pour choisir le rôle serveur/client
             this.addServerClientButtons();
-            
-            // Only connect if not already connected
             if (!this.networkManager.isConnected) {
                 this.gameStatusMessageElement.textContent = "Select server or client role to start...";
             }
             this.initGameButton.style.display = 'none';
         } else {
-            // Disconnect if switching away from online mode
             if (this.networkManager && this.networkManager.isConnected) {
                 this.networkManager.disconnect();
                 console.log("Disconnecting from server...");
@@ -171,7 +157,6 @@ class OthelloGame {
             if (this.playerRoleElement) {
                 this.playerRoleElement.textContent = '';
             }
-            // Supprimer les boutons serveur/client
             this.removeServerClientButtons();
         }
     }
@@ -220,6 +205,7 @@ class OthelloGame {
     startAsServer() {
         this.isServer = true;
         this.networkManager.connect(true).then(() => {
+            this.setupSocketListeners();
             this.gameStatusMessageElement.textContent = "Starting as server (Black)...";
             if (this.serverStatusElement) {
                 this.serverStatusElement.textContent = "Server (Black)";
@@ -233,6 +219,7 @@ class OthelloGame {
     startAsClient() {
         this.isServer = false;
         this.networkManager.connect(false).then(() => {
+            this.setupSocketListeners();
             this.gameStatusMessageElement.textContent = "Starting as client (White)...";
             if (this.serverStatusElement) {
                 this.serverStatusElement.textContent = "Client (White)";
@@ -249,13 +236,10 @@ class OthelloGame {
             console.log("AI is thinking, please wait.");
             return;
         }
-
         const cell = e.target.closest('.cell');
         if (!cell) return;
-        
         const row = parseInt(cell.dataset.row);
         const col = parseInt(cell.dataset.col);
-        
         // Gestion du mode multijoueur
         if (this.mainMode === 'online') {
             if (!this.networkManager || !this.networkManager.isConnected) {
@@ -263,80 +247,81 @@ class OthelloGame {
                 this.gameStatusMessageElement.textContent = "Not connected to server. Please reconnect.";
                 return;
             }
-
             const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-            
-            // Check if it's the local player's turn based on the game's current player state
             if (this.currentPlayer !== localPlayerColor) {
-                 console.log("It's not your turn.");
-                 this.gameStatusMessageElement.textContent = "It's not your turn.";
-                 return;
+                console.log("It's not your turn.");
+                this.gameStatusMessageElement.textContent = "It's not your turn.";
+                return;
             }
-
-            // Check if the move is valid for the current player
             if (!this.isValidMove(row, col)) {
-                 console.log("Invalid move");
-                 this.gameStatusMessageElement.textContent = "Invalid move.";
-                 return;
-             }
-
+                console.log("Invalid move");
+                this.gameStatusMessageElement.textContent = "Invalid move.";
+                return;
+            }
             const move = String.fromCharCode(65 + col) + (row + 1).toString();
             const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
-            console.log("Sending move from click:", move, playerProtocol);
+            console.log('Avant coup (local):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
+            // Appliquer le coup localement tout de suite
+            await this.executeMoveAndAnimate(row, col);
+            this.renderBoard();
+            // Changer de joueur localement
+            this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+            document.getElementById('current-player').textContent =
+                this.currentPlayer === 'black' ? 'Black' : 'White';
+            this.updateValidMoves();
+            // Vérifier la fin de partie
+            if (this.checkGameOver()) {
+                return;
+            }
+            // Envoyer le coup au réseau
             this.networkManager.log(`Sending move ${move} as ${this.networkManager.role}`, 'sent');
             this.networkManager.sendMove(move, playerProtocol);
-            
-            // Disable board interaction immediately after sending move to prevent double clicks
+            // Désactiver le plateau si ce n'est plus le tour du joueur local
             const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'none';
+            const newLocalPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            if (this.currentPlayer !== newLocalPlayerColor) {
+                if (boardElement) {
+                    boardElement.style.pointerEvents = 'none';
+                }
+                this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
+            } else {
+                if (boardElement) {
+                    boardElement.style.pointerEvents = 'auto';
+                }
+                this.gameStatusMessageElement.textContent = "Your turn!";
             }
-
-            // Server will handle move execution and broadcast to both players
-            return; // Exit function, server will drive the state update
+            return;
         }
-
         // Si pas en mode online, continuer avec la logique solo/PvP local
         if (!this.isValidMove(row, col)) {
              console.log("Invalid move");
              return;
          }
-
-        // Exécution du coup (pour les modes solo/PvP local)
+        console.log('Avant coup (local solo):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
         await this.executeMoveAndAnimate(row, col);
-        
-        // Mise à jour du joueur courant (pour les modes solo/PvP local)
+        this.renderBoard(); // Force update visuel après coup local solo
         this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+        console.log('Changement de joueur après coup local solo, nouveau currentPlayer:', this.currentPlayer);
         document.getElementById('current-player').textContent =
             this.currentPlayer === 'black' ? 'Black' : 'White';
-        
         this.updateValidMoves();
-        
-        // Vérifier si la partie est terminée (pour les modes solo/PvP local)
         if (this.checkGameOver()) {
             return;
         }
-        
-        // Si le joueur actuel n'a pas de coups valides (pour les modes solo/PvP local)
         if (this.validMoves.size === 0) {
-            // Vérifier si l'autre joueur a des coups valides
             const nextPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
             const nextPlayerMoves = this.getValidMovesForBoard(this.board, nextPlayer);
-            
             if (nextPlayerMoves.length === 0) {
-                // Aucun joueur n'a de coups valides, fin de partie
                 console.log("Game over: No valid moves for either player.");
                 this.showGameOver();
             } else {
-                // L'autre joueur a des coups valides, passer son tour
                 console.log(`No valid moves for ${this.currentPlayer}, passing turn to ${nextPlayer}`);
                 this.currentPlayer = nextPlayer;
-                document.getElementById('current-player').textContent = 
+                document.getElementById('current-player').textContent =
                     this.currentPlayer === 'black' ? 'Black' : 'White';
                 this.updateValidMoves();
             }
         }
-
         // Gestion du tour de l'IA en mode solo
         if (this.mainMode === 'solo' && this.gameMode.startsWith('ai-')) {
             if (this.isAITurn()) {
@@ -375,6 +360,7 @@ class OthelloGame {
     }
 
     renderBoard() {
+        console.log('Appel de renderBoard, plateau:', JSON.parse(JSON.stringify(this.board)));
         const boardElement = document.getElementById('game-board');
         
         // Only create the board structure if it doesn't exist
@@ -1211,353 +1197,130 @@ class OthelloGame {
     }
 
     setupNetworkHandlers() {
-        // Ensure networkManager is initialized
         if (!this.networkManager) {
             console.error("NetworkManager not initialized. Cannot setup network handlers.");
             return;
         }
-
-        // Removed the raw socket.on('message', ...) handler from game.js
-        // this.networkManager.socket.on('message', (raw_message) => { ... });
-
-        // Assign callbacks for specific network events and message codes
-
-        // Connection events
-        this.networkManager.socket.on('connect', () => {
-            console.log('Connected to server');
-            this.networkManager.isConnected = true;
-            this.networkManager.log('Connected to server', 'success');
-            // Role and game status are now primarily handled by server messages (role_assigned, game_ready)
-        });
-
-        this.networkManager.socket.on('disconnect', () => {
-            console.log('Disconnected from server');
-            this.networkManager.isConnected = false;
-            this.networkManager.log('Disconnected from server', 'error');
-            this.gameStatusMessageElement.textContent = "Disconnected from server";
-            // Clear player role on disconnect
-            if (this.playerRoleElement) {
-                this.playerRoleElement.textContent = '';
-            }
-            this.initGameButton.style.display = 'none';
-            // Re-enable board interaction on disconnect
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'auto';
-            }
-             this.resetGame(); // Reset game state on disconnect
-        });
-
-        // Handle role assignment (still received directly from server)
-        this.networkManager.socket.on('role_assigned', (data) => {
-            const role = data.role;
-            console.log('Role assigned by server:', role); // Log the assigned role
-            this.networkManager.role = role; // Store the assigned role
-            if (this.playerRoleElement) {
-                this.playerRoleElement.textContent = `Your role: ${role} (${role === 'P1' ? 'Black' : 'White'})`; // Update UI with assigned role and color
-            }
-            this.gameStatusMessageElement.textContent = `Role assigned: ${role}. Waiting for opponent...`;
-            // P1 waits for P2 to initiate, board is disabled. P2 can init.
-            if (role === 'P1') {
-                const boardElement = document.getElementById('game-board');
-                if (boardElement) {
-                    boardElement.style.pointerEvents = 'none';
-                }
-            } else { // P2
-                 const boardElement = document.getElementById('game-board');
-                 if (boardElement) {
-                     boardElement.style.pointerEvents = 'auto';
-                 }
-            }
-        });
-
-        // Handle game ready event (still received directly from server)
-        this.networkManager.socket.on('game_ready', (data) => {
-            const message = data.message;
-            const role = data.role; // Role is now also sent with game_ready
-            console.log('Game Ready:', message);
-            this.gameStatusMessageElement.textContent = message; // Typo corrected: gameStatusMessageElement
-            // Ensure role is set, though role_assigned should have happened first
-            if (!this.networkManager.role && role) {
-                this.networkManager.role = role;
-                if (this.playerRoleElement) {
-                    this.playerRoleElement.textContent = `You are ${role}`; // More detailed role display handled by role_assigned
-                }
-            }
-
-            // P2 can initiate, show the button for P2
-            if (this.networkManager.role === 'P2') {
-                this.initGameButton.style.display = 'block';
-                // P2 starts enabled
-                 const boardElement = document.getElementById('game-board');
-                 if (boardElement) {
-                     boardElement.style.pointerEvents = 'auto';
-                 }
-            } else if (this.networkManager.role === 'P1') {
-                // P1 waits for P2, board stays disabled until Code 0 received
-                this.initGameButton.style.display = 'none';
-                 const boardElement = document.getElementById('game-board');
-                 if (boardElement) {
-                     boardElement.style.pointerEvents = 'none';
-                 }
-            }
-        });
-
-        // Handle opponent disconnected (still received directly from server)
-        this.networkManager.socket.on('opponent_disconnected', (data) => {
-            const message = data.message;
-            const disconnectedRole = data.disconnected_role;
-            console.log('Opponent Disconnected:', message);
-            this.gameStatusMessageElement.textContent = message;
-            this.resetGame(); // Reset the game state
-            this.networkManager.isConnected = false; // Update connection status
-            this.networkManager.log(`Opponent (${disconnectedRole}) disconnected. Game aborted.`, 'error');
-            // Clear player role and hide init button
-            if (this.playerRoleElement) {
-                this.playerRoleElement.textContent = '';
-            }
-            this.initGameButton.style.display = 'none';
-            // Re-enable board on disconnect
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'auto';
-            }
-        });
-
-        // Now, assign handlers to the NetworkManager's new message code callbacks
-
-        // Code 0: Game initiated by P2 (received by P1)
-        this.networkManager.onGameInitiatedByOpponent = () => { // Corrected callback name
-            console.log('Game initiated by P2. P1 to make first move.');
-            this.gameStatusMessageElement.textContent = "Game started! Your turn (Black).";
-            this.currentPlayer = 'black'; // P1 is always black
-            document.getElementById('current-player').textContent = 'Black';
-            this.updateValidMoves();
-            this.initGameButton.style.display = 'none'; // Hide init button once game starts
-
-            // Activate board for P1 for their first move
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'auto';
-            }
-        };
-
-        // Code 1: Opponent played a move
-        this.networkManager.onOpponentMoveReceived = async (move, playerProtocol) => { // Made async to await executeMoveAndAnimate
-            const playerColor = playerProtocol === 'B' ? 'black' : 'white';
-            console.log(`Opponent (${playerColor}) played move: ${move}`);
-
-            // Convert move (e.g., C4) to board coordinates (row, col)
-            const col = move.charCodeAt(0) - 65; // 'A' is 65
-            const row = parseInt(move.substring(1)) - 1;
-
-            if (row >= 0 && row < 8 && col >= 0 && col < 8) {
-                // Execute opponent's move
-                const originalPlayer = this.currentPlayer; // Save current player
-                this.currentPlayer = playerColor; // Set to opponent's color for move execution
-                this.gameStatusMessageElement.textContent = `Opponent played ${move}. Applying move...`;
-
-                try {
-                    await this.executeMoveAndAnimate(row, col);
-
-                    // After executing opponent's move, switch turn back and update
-                    this.currentPlayer = originalPlayer === 'black' ? 'white' : 'black'; // Toggle turn
-                    document.getElementById('current-player').textContent = // Toggle current player display
-                        this.currentPlayer === 'black' ? 'Black' : 'White';
-                    this.updateValidMoves(); // This includes a renderBoard call
-                    this.networkManager.log(`Executed opponent move ${move} (${playerColor})`, 'success');
-
-                    // The checkGameOver and pointerEvents logic now goes here
-                    if (this.checkGameOver()) {
-                        return; // Exit if game is over
-                    }
-
-                    // Activate board if it's now the local player's turn
-                    const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-                    if (this.currentPlayer === localPlayerColor) {
-                        const boardElement = document.getElementById('game-board');
-                        if (boardElement) {
-                            boardElement.style.pointerEvents = 'auto';
-                        }
-                        this.gameStatusMessageElement.textContent = "Your turn!";
-                        // Check for valid moves for the local player
-                        if (this.validMoves.size === 0) {
-                             console.log("No valid moves for current player. Checking next player.");
-                             // The server should handle passing turn if no valid moves for the current player
-                             this.gameStatusMessageElement.textContent = `No valid moves for you. Waiting for opponent...`;
-                             // Board remains disabled if no valid moves
-                             const boardElement = document.getElementById('game-board');
-                             if (boardElement) {
-                                 boardElement.style.pointerEvents = 'none';
-                             }
-                        } else {
-                            this.gameStatusMessageElement.textContent = "Your turn!";
-                        }
-                    } else { // Should not happen with server turn management, but as safeguard
-                         const boardElement = document.getElementById('game-board');
-                         if (boardElement) {
-                             boardElement.style.pointerEvents = 'none';
-                         }
-                         this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
-                    }
-
-                } catch (error) {
-                    console.error("Error executing opponent move animation:", error);
-                    this.networkManager.log(`Error executing opponent move ${move}: ${error.message}`, 'error');
-                    this.gameStatusMessageElement.textContent = "Error applying opponent move. Game aborted.";
-                    this.resetGame();
-                    this.networkManager.isConnected = false;
-                    if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-                    this.initGameButton.style.display = 'none';
-                    const boardElement = document.getElementById('game-board');
-                    if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
-                }
-
-            } else {
-                console.error('Invalid move format received:', move);
-                this.networkManager.log(`Received invalid move format: ${move}`, 'error');
-                this.gameStatusMessageElement.textContent = "Received invalid move format from opponent. Game aborted.";
-                this.resetGame();
-                this.networkManager.isConnected = false;
-                if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-                this.initGameButton.style.display = 'none';
-                const boardElement = document.getElementById('game-board');
-                if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
-            }
-        };
-
-        // Code 2: Game end
-        this.networkManager.onGameEnded = (winner) => { // Corrected callback name
-            console.log('Game ended. Winner:', winner); // 'B', 'W', 'NONE', or 'ABORTED'
-            let message = 'Game Over. ';
-            if (winner === 'B') message += 'Black wins!';
-            else if (winner === 'W') message += 'White wins!';
-            else if (winner === 'NONE') message += 'It\'s a draw!';
-            else if (winner === 'ABORTED') message += 'Game aborted.';
-            else message += `Unknown outcome: ${winner}`;
-
-            this.gameStatusMessageElement.textContent = message;
-            // Call showGameOver which calculates scores and updates UI
-            this.showGameOver(); // showGameOver already updates scores and displays winner based on board state
-
-            this.networkManager.isConnected = false; // Game ended, disconnect
-            if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-            this.initGameButton.style.display = 'none';
-            this.networkManager.log(`Game ended. Winner: ${winner}`, 'info');
-            // Re-enable board at game end
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
-        };
-
-        // Code 3: Opponent resigned
-        this.networkManager.onOpponentResigned = () => {
-            console.log('Opponent resigned.');
-            this.networkManager.log('Opponent resigned (3)', 'info');
-            // The server should send Code 2 with the winner. This callback is supplementary.
-            // The onGameEnded callback will handle the actual game end logic.
-            this.gameStatusMessageElement.textContent = "Opponent resigned. Game ending...";
-            // No need to call showGameOver here, as onGameEnded will be called next by the server sending Code 2
-        };
-
-        // Code 4: Opponent claimed timeout
-        this.networkManager.onOpponentClaimedTimeout = () => {
-            console.log('Opponent claimed timeout.');
-            this.networkManager.log('Opponent claimed timeout (4)', 'info');
-            // Client needs to handle the timeout logic and potentially declare winner (Code 2)
-            this.gameStatusMessageElement.textContent = "Opponent claimed timeout. Waiting for server/opponent response...";
-            // Further logic depends on how timeout is fully handled (server arbitration?)
-        };
-
-        // Code -1: OK
-        this.networkManager.onOK = () => {
-            console.log('Received OK from server');
-            this.networkManager.log('Server responded OK (-1)', 'success');
-            // After sending a move and receiving OK, disable the board
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'none';
-            }
-            this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
-        };
-
-        // Code -2: Internal error
-        this.networkManager.onInternalError = () => {
-            console.log('Server internal error');
-            this.networkManager.log('Server internal error (-2)', 'error');
-            this.gameStatusMessageElement.textContent = "Server internal error. Game aborted.";
-            this.resetGame();
-            this.networkManager.isConnected = false;
-            if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-            this.initGameButton.style.display = 'none';
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
-        };
-
-        // Code -3: Illegal move
-        this.networkManager.onIllegalMove = () => {
-            console.log('Received Illegal Move from server');
-            this.networkManager.log('Server reported Illegal Move (-3)', 'warning');
-            this.gameStatusMessageElement.textContent = "Your last move was illegal. Please try again.";
-            // Board remains enabled so user can try a different move
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'auto';
-            }
-             // Re-calculate valid moves based on current board state (which wasn't changed by the illegal move)
-             this.updateValidMoves();
-        };
-
-        // Code -5: Message misunderstood
-        this.networkManager.onMessageMisunderstood = () => {
-            console.log('Server misunderstood message');
-            this.networkManager.log('Server misunderstood message (-5)', 'error');
-            this.gameStatusMessageElement.textContent = "Server misunderstood your last message.";
-             // Depending on context, might need to re-send or abort.
-        };
-
-        // Code -6: Move lost
-        this.networkManager.onMoveLost = (move, player) => { // Include move and player info if needed
-            console.log(`Received Move Lost for move ${move} by ${player}`);
-            this.networkManager.log(`Server reported Move Lost (-6) for ${move} by ${player}`, 'warning');
-            this.gameStatusMessageElement.textContent = `Your move ${move} was lost. Please try sending it again.`;
-            // Board should remain enabled so user can attempt to resend
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) {
-                boardElement.style.pointerEvents = 'auto';
-            }
-        };
-
-        // Code -7: Game aborted
-        this.networkManager.onGameAborted = () => { // Corrected callback name
-             console.log('Game aborted.');
-             this.networkManager.log('Game aborted (-7)', 'warning');
-             this.gameStatusMessageElement.textContent = "Game aborted by opponent.";
-             this.resetGame();
-             this.networkManager.isConnected = false;
-             if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-             this.initGameButton.style.display = 'none';
-             const boardElement = document.getElementById('game-board');
-             if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
-        };
-
-
+        // Bind all network callbacks to this instance
+        this.networkManager.onGameInitiatedByOpponent = this.onGameInitiatedByOpponent.bind(this);
+        this.networkManager.onOpponentMoveReceived = this.onOpponentMoveReceived.bind(this);
+        this.networkManager.onGameEnded = this.onGameEnded.bind(this);
+        this.networkManager.onOpponentResigned = this.onOpponentResigned.bind(this);
+        this.networkManager.onOpponentClaimedTimeout = this.onOpponentClaimedTimeout.bind(this);
+        this.networkManager.onOK = this.onOK.bind(this);
+        this.networkManager.onInternalError = this.onInternalError.bind(this);
+        this.networkManager.onIllegalMove = this.onIllegalMove.bind(this);
+        this.networkManager.onMessageMisunderstood = this.onMessageMisunderstood.bind(this);
+        this.networkManager.onMoveLost = this.onMoveLost.bind(this);
+        this.networkManager.onGameAborted = this.onGameAborted.bind(this);
         this.networkManager.onServerStatusChanged = (isServer) => {
             this.isServer = isServer;
             if (this.serverStatusElement) {
                 this.serverStatusElement.textContent = isServer ? "Server (Black)" : "Client (White)";
             }
         };
+    }
 
-        // Attacher l'événement initGameButton ici car NetworkManager est initialisé à ce stade
+    setupSocketListeners() {
+        if (!this.networkManager.socket) {
+            console.error("Socket not initialized in NetworkManager");
+            return;
+        }
+        this.networkManager.socket.on('connect', () => {
+            console.log('Connected to server');
+            this.networkManager.isConnected = true;
+            this.networkManager.log('Connected to server', 'success');
+        });
+        this.networkManager.socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            this.networkManager.isConnected = false;
+            this.networkManager.log('Disconnected from server', 'error');
+            this.gameStatusMessageElement.textContent = "Disconnected from server";
+            if (this.playerRoleElement) {
+                this.playerRoleElement.textContent = '';
+            }
+            this.initGameButton.style.display = 'none';
+            const boardElement = document.getElementById('game-board');
+            if (boardElement) {
+                boardElement.style.pointerEvents = 'auto';
+            }
+            this.resetGame();
+        });
+        this.networkManager.socket.on('role_assigned', (data) => {
+            const role = data.role;
+            console.log('Role assigned by server:', role);
+            this.networkManager.role = role;
+            if (this.playerRoleElement) {
+                this.playerRoleElement.textContent = `Your role: ${role} (${role === 'P1' ? 'Black' : 'White'})`;
+            }
+            this.gameStatusMessageElement.textContent = `Role assigned: ${role}. Waiting for opponent...`;
+            if (role === 'P1') {
+                const boardElement = document.getElementById('game-board');
+                if (boardElement) {
+                    boardElement.style.pointerEvents = 'none';
+                }
+            } else {
+                const boardElement = document.getElementById('game-board');
+                if (boardElement) {
+                    boardElement.style.pointerEvents = 'auto';
+                }
+            }
+        });
+        this.networkManager.socket.on('game_ready', (data) => {
+            const message = data.message;
+            const role = data.role;
+            this.gameStatusMessageElement.textContent = message;
+
+            if (!this.networkManager.role && role) {
+                this.networkManager.role = role;
+                if (this.playerRoleElement) {
+                    this.playerRoleElement.textContent = `You are ${role}`;
+                }
+            }
+
+            if (this.networkManager.role === 'P1') {
+                // P1 commence, plateau activé
+                const boardElement = document.getElementById('game-board');
+                if (boardElement) {
+                    boardElement.style.pointerEvents = 'auto';
+                }
+                this.gameStatusMessageElement.textContent = "Game started! Your turn (Black).";
+                this.initGameButton.style.display = 'none';
+            } else if (this.networkManager.role === 'P2') {
+                // P2 attend, plateau désactivé
+                const boardElement = document.getElementById('game-board');
+                if (boardElement) {
+                    boardElement.style.pointerEvents = 'none';
+                }
+                this.gameStatusMessageElement.textContent = "Game started! Waiting for opponent's move...";
+                this.initGameButton.style.display = 'none';
+            }
+        });
+        this.networkManager.socket.on('opponent_disconnected', (data) => {
+            const message = data.message;
+            const disconnectedRole = data.disconnected_role;
+            console.log('Opponent Disconnected:', message);
+            this.gameStatusMessageElement.textContent = message;
+            this.resetGame();
+            this.networkManager.isConnected = false;
+            this.networkManager.log(`Opponent (${disconnectedRole}) disconnected. Game aborted.`, 'error');
+            if (this.playerRoleElement) {
+                this.playerRoleElement.textContent = '';
+            }
+            this.initGameButton.style.display = 'none';
+            const boardElement = document.getElementById('game-board');
+            if (boardElement) {
+                boardElement.style.pointerEvents = 'auto';
+            }
+        });
         if (this.initGameButton) {
             this.initGameButton.onclick = () => {
                 console.log("Init Game button clicked by P2");
                 if (this.networkManager && this.networkManager.isConnected && this.networkManager.role === 'P2') {
                     console.log("Sending code 0 to initiate game...");
-                    this.networkManager.sendInitGame(); // Corrected method name
-                    this.initGameButton.style.display = 'none'; // Hide the button after sending
+                    this.networkManager.sendInitGame();
+                    this.initGameButton.style.display = 'none';
                     this.gameStatusMessageElement.textContent = "Game initiated. Waiting for P1's first move...";
-                    // Disable board for P2 waiting for P1's move
                     const boardElement = document.getElementById('game-board');
                     if (boardElement) {
                         boardElement.style.pointerEvents = 'none';
@@ -1568,6 +1331,204 @@ class OthelloGame {
                 }
             };
         }
+    }
+
+    // --- Network Callbacks as class methods ---
+    onGameInitiatedByOpponent() {
+        console.log('[Network Callback] onGameInitiatedByOpponent');
+        this.gameStatusMessageElement.textContent = "Game started! Your turn (Black).";
+        this.currentPlayer = 'black';
+        document.getElementById('current-player').textContent = 'Black';
+        this.updateValidMoves();
+        this.initGameButton.style.display = 'none';
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) {
+            boardElement.style.pointerEvents = 'auto';
+        }
+    }
+
+    async onOpponentMoveReceived(move, playerProtocol, boardJson) {
+        console.log('[Network Callback] onOpponentMoveReceived', move, playerProtocol, boardJson);
+        if (boardJson) {
+            this.board = JSON.parse(boardJson);
+            this.renderBoard();
+            this.updateValidMoves();
+            // On suppose que le serveur a déjà alterné le joueur courant
+            const playerColor = playerProtocol === 'B' ? 'black' : 'white';
+            this.currentPlayer = playerColor === 'black' ? 'white' : 'black';
+            console.log('Après réception boardJson, currentPlayer:', this.currentPlayer, 'role local:', this.networkManager.role);
+            // Activation du plateau si c'est au tour du joueur local
+            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            const boardElement = document.getElementById('game-board');
+            if (this.currentPlayer === localPlayerColor) {
+                if (boardElement) boardElement.style.pointerEvents = 'auto';
+                this.gameStatusMessageElement.textContent = "Your turn!";
+                if (this.validMoves.size === 0) {
+                    this.gameStatusMessageElement.textContent = "No valid moves for you. Waiting for opponent...";
+                    if (boardElement) boardElement.style.pointerEvents = 'none';
+                }
+            } else {
+                if (boardElement) boardElement.style.pointerEvents = 'none';
+                this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
+            }
+            return;
+        }
+        const playerColor = playerProtocol === 'B' ? 'black' : 'white';
+        const col = move.charCodeAt(0) - 65;
+        const row = parseInt(move.substring(1)) - 1;
+        console.log('Avant coup (réseau):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
+        if (row >= 0 && row < 8 && col >= 0 && col < 8) {
+            this.currentPlayer = playerColor;
+            this.gameStatusMessageElement.textContent = `Opponent played ${move}. Applying move...`;
+            try {
+                await this.executeMoveAndAnimate(row, col);
+                this.renderBoard(); // Force update visuel après coup réseau
+                this.currentPlayer = playerColor === 'black' ? 'white' : 'black';
+                console.log('Changement de joueur après coup réseau, nouveau currentPlayer:', this.currentPlayer);
+                document.getElementById('current-player').textContent =
+                    this.currentPlayer === 'black' ? 'Black' : 'White';
+                this.updateValidMoves();
+                this.networkManager.log(`Executed opponent move ${move} (${playerColor})`, 'success');
+                if (this.checkGameOver()) {
+                    return;
+                }
+                const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+                if (this.currentPlayer === localPlayerColor) {
+                    const boardElement = document.getElementById('game-board');
+                    if (boardElement) {
+                        boardElement.style.pointerEvents = 'auto';
+                    }
+                    this.gameStatusMessageElement.textContent = "Your turn!";
+                    if (this.validMoves.size === 0) {
+                        console.log("No valid moves for current player. Checking next player.");
+                        this.gameStatusMessageElement.textContent = `No valid moves for you. Waiting for opponent...`;
+                        const boardElement = document.getElementById('game-board');
+                        if (boardElement) {
+                            boardElement.style.pointerEvents = 'none';
+                        }
+                    } else {
+                        this.gameStatusMessageElement.textContent = "Your turn!";
+                    }
+                } else {
+                    const boardElement = document.getElementById('game-board');
+                    if (boardElement) {
+                        boardElement.style.pointerEvents = 'none';
+                    }
+                    this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
+                }
+                console.log('Après coup (réseau):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
+            } catch (error) {
+                console.error("Error executing opponent move animation:", error);
+                this.networkManager.log(`Error executing opponent move ${move}: ${error.message}`, 'error');
+                this.gameStatusMessageElement.textContent = "Error applying opponent move. Game aborted.";
+                this.resetGame();
+                this.networkManager.isConnected = false;
+                if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
+                this.initGameButton.style.display = 'none';
+                const boardElement = document.getElementById('game-board');
+                if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
+            }
+        } else {
+            console.error('Invalid move format received:', move);
+            this.networkManager.log(`Received invalid move format: ${move}`, 'error');
+            this.gameStatusMessageElement.textContent = "Received invalid move format from opponent. Game aborted.";
+            this.resetGame();
+            this.networkManager.isConnected = false;
+            if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
+            this.initGameButton.style.display = 'none';
+            const boardElement = document.getElementById('game-board');
+            if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
+        }
+    }
+
+    onGameEnded(winner) {
+        console.log('[Network Callback] onGameEnded', winner);
+        let message = 'Game Over. ';
+        if (winner === 'B') message += 'Black wins!';
+        else if (winner === 'W') message += 'White wins!';
+        else if (winner === 'NONE') message += 'It\'s a draw!';
+        else if (winner === 'ABORTED') message += 'Game aborted.';
+        else message += `Unknown outcome: ${winner}`;
+        this.gameStatusMessageElement.textContent = message;
+        this.showGameOver();
+        this.networkManager.isConnected = false;
+        if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
+        this.initGameButton.style.display = 'none';
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
+    }
+
+    onOpponentResigned() {
+        console.log('[Network Callback] onOpponentResigned');
+        this.networkManager.log('Opponent resigned (3)', 'info');
+        this.gameStatusMessageElement.textContent = "Opponent resigned. Game ending...";
+    }
+
+    onOpponentClaimedTimeout() {
+        console.log('[Network Callback] onOpponentClaimedTimeout');
+        this.networkManager.log('Opponent claimed timeout (4)', 'info');
+        this.gameStatusMessageElement.textContent = "Opponent claimed timeout. Waiting for server/opponent response...";
+    }
+
+    onOK() {
+        console.log('[Network Callback] onOK');
+        this.networkManager.log('Server responded OK (-1)', 'success');
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) {
+            boardElement.style.pointerEvents = 'none';
+        }
+        this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
+    }
+
+    onInternalError() {
+        console.log('[Network Callback] onInternalError');
+        this.networkManager.log('Server internal error (-2)', 'error');
+        this.gameStatusMessageElement.textContent = "Server internal error. Game aborted.";
+        this.resetGame();
+        this.networkManager.isConnected = false;
+        if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
+        this.initGameButton.style.display = 'none';
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
+    }
+
+    onIllegalMove() {
+        console.log('[Network Callback] onIllegalMove');
+        this.networkManager.log('Server reported Illegal Move (-3)', 'warning');
+        this.gameStatusMessageElement.textContent = "Your last move was illegal. Please try again.";
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) {
+            boardElement.style.pointerEvents = 'auto';
+        }
+        this.updateValidMoves();
+    }
+
+    onMessageMisunderstood() {
+        console.log('[Network Callback] onMessageMisunderstood');
+        this.networkManager.log('Server misunderstood message (-5)', 'error');
+        this.gameStatusMessageElement.textContent = "Server misunderstood your last message.";
+    }
+
+    onMoveLost(move, player) {
+        console.log('[Network Callback] onMoveLost', move, player);
+        this.networkManager.log(`Server reported Move Lost (-6) for ${move} by ${player}`, 'warning');
+        this.gameStatusMessageElement.textContent = `Your move ${move} was lost. Please try sending it again.`;
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) {
+            boardElement.style.pointerEvents = 'auto';
+        }
+    }
+
+    onGameAborted() {
+        console.log('[Network Callback] onGameAborted');
+        this.networkManager.log('Game aborted (-7)', 'warning');
+        this.gameStatusMessageElement.textContent = "Game aborted by opponent.";
+        this.resetGame();
+        this.networkManager.isConnected = false;
+        if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
+        this.initGameButton.style.display = 'none';
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
     }
 }
 

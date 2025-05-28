@@ -35,8 +35,13 @@ def format_message(code, *args):
     """Formats a code and arguments into a message string."""
     message = str(code)
     if args:
-        # Ensure arguments are uppercase strings
-        formatted_args = [str(arg).upper() for arg in args]
+        formatted_args = []
+        for arg in args:
+            # NE PAS uppercaser si c'est du JSON (on détecte un tableau ou un objet)
+            if isinstance(arg, str) and (arg.startswith('[') or arg.startswith('{')):
+                formatted_args.append(arg)
+            else:
+                formatted_args.append(str(arg).upper())
         message += '|' + '|'.join(formatted_args)
     return message
 
@@ -61,22 +66,30 @@ def handle_connect():
     
     # Attribuer un rôle au nouveau joueur basé sur l'ordre de connexion
     role = 'P1' if len(games) == 0 else 'P2'
-    games[request.sid] = {'role': role, 'connected_at': time.time()}
+    if role == 'P1':
+        games[request.sid] = {
+            'role': role,
+            'connected_at': time.time(),
+            'board': initial_board(),
+            'current_player': 'black'
+        }
+    else:
+        games[request.sid] = {
+            'role': role,
+            'connected_at': time.time(),
+            'board': None,
+            'current_player': None
+        }
     emit('role_assigned', {'role': role}, room=request.sid)
     print(f'Assigned {role} to client {request.sid}')
 
     # Si deux joueurs sont connectés, notifier les deux avec leurs rôles
     if len(games) == 2:
         print("Two players connected. Game can be initiated by P2.")
-        # Find P1 and P2 sids
-        p1_sid = None
-        p2_sid = None
-        for sid, game_info in games.items():
-            if game_info['role'] == 'P1':
-                p1_sid = sid
-            else:
-                p2_sid = sid
-                
+        p1_sid = [sid for sid, g in games.items() if g['role'] == 'P1'][0]
+        p2_sid = [sid for sid, g in games.items() if g['role'] == 'P2'][0]
+        games[p2_sid]['board'] = [row[:] for row in games[p1_sid]['board']]
+        games[p2_sid]['current_player'] = games[p1_sid]['current_player']
         # Notify P1 (Black) - waits for P2
         emit('game_ready', {
             'message': f'Both players connected. You are P1 (Black). Waiting for P2 to initiate.',
@@ -150,33 +163,60 @@ def handle_message(raw_message):
             emit('message', format_message(-5), room=request.sid) # Message misunderstood
 
     elif code == 1:
-        # Code 1: Play a move (Expected from current player)
         if len(args) == 2:
             move = args[0]
             player_color_protocol = args[1]
-
-            # Basic validation (more robust validation needed based on game state)
             expected_player_role = 'P1' if player_color_protocol == 'B' else 'P2'
-            # Need actual game state to check if it's the correct player's turn and if move is valid
-            # This requires storing the game board state on the server
+            color = 'black' if player_color_protocol == 'B' else 'white'
 
-            # For now, just broadcast the move and send OK
+            # Trouver l'autre joueur
             other_player_sid = None
             for sid, game_info in games.items():
                 if sid != request.sid:
                     other_player_sid = sid
                     break
 
-            if other_player_sid:
-                emit('message', format_message(1, move, player_color_protocol), room=other_player_sid)
-                emit('message', format_message(-1), room=request.sid) # Send OK to sender
-            else:
-                print(f'Could not find opponent for client {request.sid}')
-                emit('message', format_message(-2), room=request.sid) # Internal error
+            # Récupérer le plateau et le joueur courant
+            board = games[request.sid]['board']
+            current_player = games[request.sid]['current_player']
 
+            # Convertir le coup
+            col = ord(move[0]) - 65
+            row = int(move[1]) - 1
+
+            # Validation stricte du tour
+            if color != current_player:
+                print(f"Not {color}'s turn!")
+                emit('message', format_message(-3), room=request.sid)
+                return
+
+            # Vérifier la validité du coup Othello
+            if not is_valid_move(board, row, col, color):
+                print(f"Invalid move: not a valid Othello move")
+                emit('message', format_message(-3), room=request.sid)
+                return
+
+            # Appliquer le coup et les flips
+            flips = get_flips(board, row, col, color)
+            board[row][col] = color
+            for fx, fy in flips:
+                board[fx][fy] = color
+
+            # Mettre à jour le joueur courant
+            next_player = get_opponent(color)
+            games[request.sid]['current_player'] = next_player
+            if other_player_sid:
+                games[other_player_sid]['board'] = [row[:] for row in board]
+                games[other_player_sid]['current_player'] = next_player
+
+            # Relayer le coup à l'autre joueur avec l'état du plateau
+            if other_player_sid:
+                emit('message', format_message(1, move, player_color_protocol, json.dumps(board)), room=other_player_sid)
+                emit('message', format_message(-1), room=request.sid)
+            else:
+                emit('message', format_message(-2), room=request.sid)
         else:
-            print(f'Malformed Code 1 message from {request.sid}: {raw_message}')
-            emit('message', format_message(-5), room=request.sid) # Message misunderstood
+            emit('message', format_message(-5), room=request.sid)
 
     elif code == 2:
         # Code 2: End of game (Expected from a player declaring win/draw)
@@ -358,6 +398,56 @@ def ia_move():
     except Exception as e:
         print(f"Error in AI move: {str(e)}")
         return jsonify({'error': str(e)}), 500
+
+def initial_board():
+    board = [[None for _ in range(8)] for _ in range(8)]
+    board[3][3] = 'white'
+    board[3][4] = 'black'
+    board[4][3] = 'black'
+    board[4][4] = 'white'
+    return board
+
+def get_opponent(color):
+    return 'white' if color == 'black' else 'black'
+
+def is_valid_move(board, row, col, color):
+    if board[row][col] is not None:
+        return False
+    directions = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
+    opponent = get_opponent(color)
+    for dx, dy in directions:
+        x, y = row + dx, col + dy
+        found_opponent = False
+        while 0 <= x < 8 and 0 <= y < 8:
+            if board[x][y] is None:
+                break
+            if board[x][y] == color:
+                if found_opponent:
+                    return True
+                break
+            found_opponent = True
+            x += dx
+            y += dy
+    return False
+
+def get_flips(board, row, col, color):
+    flips = []
+    directions = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
+    opponent = get_opponent(color)
+    for dx, dy in directions:
+        x, y = row + dx, col + dy
+        temp = []
+        while 0 <= x < 8 and 0 <= y < 8:
+            if board[x][y] is None:
+                break
+            if board[x][y] == color:
+                if temp:
+                    flips.extend(temp)
+                break
+            temp.append((x, y))
+            x += dx
+            y += dy
+    return flips
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, port=4321, host='0.0.0.0')
