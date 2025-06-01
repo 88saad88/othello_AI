@@ -536,97 +536,33 @@ class OthelloGame {
     }
 
     async makeAIMove() {
-        console.log("makeAIMove started.");
-        if (!this.isAITurn()) {
-            console.log("makeAIMove called but not AI's turn, current player:", this.currentPlayer);
-            return;
+        if (this.isAIThinking) return;
+        this.isAIThinking = true;
+        this.gameStatusMessageElement.textContent = "AI is thinking...";
+        
+        // Add a small delay to make the AI feel more natural
+        await new Promise(resolve => setTimeout(resolve, 500));
+
+        let move;
+        switch (this.gameMode) {
+            case 'ai-easy':
+                move = this.getRandomMove();
+                break;
+            case 'ai-medium':
+                move = this.getMediumAIMove();
+                break;
+            case 'ai-hard':
+                const enhancedAI = new EnhancedAI(this);
+                move = enhancedAI.getMove();
+                break;
+            default:
+                move = null;
         }
 
-        try {
-            console.log("Tour de l'IA - Mode:", this.gameMode);
-            this.isAIThinking = true;
-            
-            // Vérifier que l'IA a des coups valides
-            const currentValidMoves = this.getValidMovesForBoard(this.board, this.currentPlayer);
-            if (currentValidMoves.length === 0) {
-                console.log("L'IA n'a pas de coups valides");
-                // Check if game is over if AI has no valid moves
-                this.currentPlayer = 'black'; // Temporarily switch to human player
-                const opponentValidMoves = this.getValidMovesForBoard(this.board, this.currentPlayer);
-                
-                if (opponentValidMoves.length === 0) {
-                    console.log("Human player also has no valid moves. Game Over.");
-                    this.currentPlayer = 'white'; 
-                    this.showGameOver();
-                } else {
-                    console.log("AI has no moves, but human player does. Passing turn back to human.");
-                    document.getElementById('current-player').textContent = 'Black';
-                    this.updateValidMoves();
-                }
-                return;
-            }
-
-            let bestMove;
-            const difficulty = this.gameMode.split('-')[1];
-            console.log("Difficulté de l'IA:", difficulty);
-            
-            // Calculer le coup de l'IA
-            switch (difficulty) {
-                case 'easy':
-                    bestMove = this.getRandomMove();
-                    break;
-                case 'medium':
-                    bestMove = this.getMediumAIMove();
-                    break;
-                case 'hard':
-                    bestMove = this.getHardAIMove();
-                    break;
-                default:
-                    bestMove = this.getRandomMove();
-            }
-
-            if (bestMove) {
-                console.log("L'IA a choisi son coup:", bestMove.row, bestMove.col);
-                // Exécuter le coup et attendre que l'animation soit terminée
-                await this.executeMoveAndAnimate(bestMove.row, bestMove.col);
-                
-                // Mettre à jour le joueur courant et les coups valides
-                this.currentPlayer = 'black';
-                document.getElementById('current-player').textContent = 'Black';
-                this.updateValidMoves();
-                
-                // Vérifier si le joueur humain a des coups valides
-                if (this.validMoves.size === 0) {
-                    console.log("Human player has no valid moves after AI move");
-                    // Vérifier si l'IA a encore des coups valides
-                    const aiValidMoves = this.getValidMovesForBoard(this.board, 'white');
-                    if (aiValidMoves.length === 0) {
-                        console.log("Neither player has valid moves. Game Over.");
-                        this.showGameOver();
-                    } else {
-                        console.log("AI still has moves, continuing AI turn");
-                        // Continuer le tour de l'IA
-                        setTimeout(() => {
-                            this.makeAIMove();
-                        }, 500);
-                    }
-                }
-            } else {
-                console.log("Aucun coup trouvé pour l'IA");
-                if (currentValidMoves.length > 0) {
-                    console.log("Falling back to random move.");
-                    bestMove = currentValidMoves[Math.floor(Math.random() * currentValidMoves.length)];
-                    await this.executeMoveAndAnimate(bestMove.row, bestMove.col);
-                    this.currentPlayer = 'black';
-                    document.getElementById('current-player').textContent = 'Black';
-                    this.updateValidMoves();
-                }
-            }
-        } catch (error) {
-            console.error("Erreur interne lors du calcul ou de l'exécution du coup de l'IA:", error);
-        } finally {
-            this.isAIThinking = false;
-            console.log("makeAIMove finished.");
+        this.isAIThinking = false;
+        if (move) {
+            await this.executeMoveAndAnimate(move.row, move.col);
+            this.gameStatusMessageElement.textContent = "Your turn";
         }
     }
 
@@ -694,80 +630,6 @@ class OthelloGame {
         const nextPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
         const opponentMoves = this.getValidMovesForBoard(tempBoard, nextPlayer).length;
         score -= opponentMoves * 5;  // Pénaliser les coups qui donnent beaucoup d'options à l'adversaire
-
-        return score;
-    }
-
-    getHardAIMove() {
-        const moves = Array.from(this.validMoves).map(move => {
-            const [row, col] = move.split(',').map(Number);
-            return { row, col, score: this.evaluateMoveHard(row, col) };
-        });
-
-        if (moves.length === 0) return null;
-
-        // Toujours choisir le meilleur coup
-        return moves.reduce((best, move) => 
-            move.score > best.score ? move : best
-        , moves[0]);
-    }
-
-    evaluateMoveHard(row, col) {
-        let score = 0;
-        
-        // Matrice de poids pour chaque position
-        const weights = [
-            [100, -20, 10, 5, 5, 10, -20, 100],
-            [-20, -50, -2, -2, -2, -2, -50, -20],
-            [10, -2, -1, -1, -1, -1, -2, 10],
-            [5, -2, -1, -1, -1, -1, -2, 5],
-            [5, -2, -1, -1, -1, -1, -2, 5],
-            [10, -2, -1, -1, -1, -1, -2, 10],
-            [-20, -50, -2, -2, -2, -2, -50, -20],
-            [100, -20, 10, 5, 5, 10, -20, 100]
-        ];
-
-        // Bonus pour la position
-        score += weights[row][col];
-
-        // Nombre de pièces retournées
-        const piecesToFlip = this.getPiecesToFlip(row, col);
-        score += piecesToFlip.length * 10;
-
-        // Évaluer la stabilité des pièces
-        const tempBoard = this.board.map(row => [...row]);
-        tempBoard[row][col] = this.currentPlayer;
-        for (const [r, c] of piecesToFlip) {
-            tempBoard[r][c] = this.currentPlayer;
-        }
-
-        // Évaluer la mobilité future
-        const nextPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-        const opponentMoves = this.getValidMovesForBoard(tempBoard, nextPlayer).length;
-        const myMoves = this.getValidMovesForBoard(tempBoard, this.currentPlayer).length;
-        
-        // Pénaliser les coups qui donnent beaucoup d'options à l'adversaire
-        score -= opponentMoves * 8;
-        // Bonus pour les coups qui donnent plus d'options au joueur
-        score += myMoves * 5;
-
-        // Bonus pour les coins (positions stratégiques)
-        if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
-            score += 100;
-        }
-
-        // Malus pour les cases adjacentes aux coins
-        if ((row === 0 || row === 1 || row === 6 || row === 7) &&
-            (col === 0 || col === 1 || col === 6 || col === 7)) {
-            if (!((row === 0 || row === 7) && (col === 0 || col === 7))) {
-                score -= 50;
-            }
-        }
-
-        // Bonus pour les bords
-        if (row === 0 || row === 7 || col === 0 || col === 7) {
-            score += 20;
-        }
 
         return score;
     }
