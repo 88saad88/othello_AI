@@ -2,11 +2,14 @@
 
 class Zobrist {
     constructor() {
+        // Pre-compute random numbers for better performance
         this.table = Array.from({ length: 8 }, () =>
             Array.from({ length: 8 }, () =>
                 [this.rand32(), this.rand32()]
             )
         );
+        // Cache for hash updates
+        this.hashCache = new Map();
     }
 
     rand32() {
@@ -23,11 +26,30 @@ class Zobrist {
         }
         return hash >>> 0;
     }
+
+    // Fast hash update for a single move
+    updateHash(hash, row, col, oldValue, newValue) {
+        const key = `${hash},${row},${col},${oldValue},${newValue}`;
+        if (this.hashCache.has(key)) {
+            return this.hashCache.get(key);
+        }
+        
+        let newHash = hash;
+        if (oldValue === 'black') newHash ^= this.table[row][col][0];
+        else if (oldValue === 'white') newHash ^= this.table[row][col][1];
+        
+        if (newValue === 'black') newHash ^= this.table[row][col][0];
+        else if (newValue === 'white') newHash ^= this.table[row][col][1];
+        
+        this.hashCache.set(key, newHash >>> 0);
+        return newHash >>> 0;
+    }
 }
 
 class TranspositionTable {
     constructor() {
         this.table = new Map();
+        this.maxSize = 1000000; // Limit table size to prevent memory issues
     }
 
     get(hash, depth, alpha, beta) {
@@ -43,6 +65,11 @@ class TranspositionTable {
     }
 
     set(hash, score, depth, flag) {
+        // Implement LRU-like behavior
+        if (this.table.size >= this.maxSize) {
+            const firstKey = this.table.keys().next().value;
+            this.table.delete(firstKey);
+        }
         this.table.set(hash, { score, depth, flag });
     }
 }
@@ -71,12 +98,15 @@ class EnhancedAI {
         // Increase depth in endgame or when few moves available
         if (pieceCount > 50) maxDepth = 8;
         else if (mobility <= 5) maxDepth = 7;
-        else if (pieceCount < 20) maxDepth = 5; // Reduce depth in opening
+        else if (pieceCount < 20) maxDepth = 5;
 
+        // Sort moves by evaluation for better alpha-beta pruning
+        const sortedMoves = this.sortMoves(moves, this.game.board, this.game.currentPlayer);
+        
         let bestMove = null;
         let bestScore = -Infinity;
 
-        for (const move of moves) {
+        for (const move of sortedMoves) {
             const newBoard = this.makeMoveOnBoardCloned(this.game.board, move.row, move.col, this.game.currentPlayer);
             const hash = zobrist.hashBoard(newBoard);
             const score = -this.minimaxWithTT(newBoard, maxDepth - 1, -Infinity, Infinity, 
@@ -130,6 +160,35 @@ class EnhancedAI {
         return newBoard;
     }
 
+    // Add move ordering for better alpha-beta pruning
+    sortMoves(moves, board, player) {
+        return moves.map(move => {
+            const score = this.quickEvaluateMove(move, board, player);
+            return { ...move, score };
+        }).sort((a, b) => b.score - a.score);
+    }
+
+    quickEvaluateMove(move, board, player) {
+        let score = 0;
+        const { row, col } = move;
+        
+        // Corner bonus
+        if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
+            score += 100;
+        }
+        
+        // Edge bonus
+        else if (row === 0 || row === 7 || col === 0 || col === 7) {
+            score += 10;
+        }
+        
+        // Mobility bonus
+        const piecesToFlip = this.getPiecesToFlipForBoard(board, row, col, player);
+        score += piecesToFlip.length * 2;
+        
+        return score;
+    }
+
     minimaxWithTT(board, depth, alpha, beta, player, tt, zobrist, hash) {
         if (depth === 0) return this.evaluateBoardAdvanced(board, player);
 
@@ -143,23 +202,29 @@ class EnhancedAI {
             return -this.minimaxWithTT(board, depth - 1, -beta, -alpha, this.getOpponent(player), tt, zobrist, hash);
         }
 
+        // Sort moves for better alpha-beta pruning
+        const sortedMoves = this.sortMoves(validMoves, board, player);
+        
         let value = -Infinity;
-        for (const move of validMoves) {
+        let flag = 'UPPERBOUND';
+
+        for (const move of sortedMoves) {
             const newBoard = this.makeMoveOnBoardCloned(board, move.row, move.col, player);
-            const newHash = zobrist.hashBoard(newBoard);
+            const newHash = zobrist.updateHash(hash, move.row, move.col, null, player);
             const score = -this.minimaxWithTT(newBoard, depth - 1, -beta, -alpha, this.getOpponent(player), tt, zobrist, newHash);
 
             value = Math.max(value, score);
-            alpha = Math.max(alpha, score);
-            if (alpha >= beta) break; // Alpha-beta pruning
+            if (value > alpha) {
+                alpha = value;
+                flag = 'EXACT';
+            }
+            if (alpha >= beta) {
+                flag = 'LOWERBOUND';
+                break;
+            }
         }
 
-        // Store in transposition table
-        let flag = 'EXACT';
-        if (value <= alpha) flag = 'UPPERBOUND';
-        else if (value >= beta) flag = 'LOWERBOUND';
         tt.set(hash, value, depth, flag);
-
         return value;
     }
 
