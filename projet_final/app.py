@@ -2,7 +2,6 @@ from flask import Flask, render_template, jsonify, request
 from flask_socketio import SocketIO, emit
 import json
 from audio import obtenir_coordonnees
-from othello_tflite import OthelloTFLiteAI
 import numpy as np
 import time
 
@@ -340,8 +339,6 @@ def voice_recognition():
         return jsonify({'status': 'success', 'row': row, 'col': col})
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)})
-
-ai = OthelloTFLiteAI("othello_model.tflite")
 
 @app.route('/api/ia-move', methods=['POST'])
 def ia_move():

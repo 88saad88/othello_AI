@@ -134,22 +134,8 @@ class OthelloBenchmark:
         return best_move
 
     def get_new_tflite_move(self, player):
-        board = []
-        for i in range(8):
-            row = []
-            for j in range(8):
-                if self.board[i][j] == -1:
-                    row.append('black')
-                elif self.board[i][j] == 1:
-                    row.append('white')
-                else:
-                    row.append(None)
-            board.append(row)
-        player_str = 'black' if player == -1 else 'white'
-        ai = OthelloAI(board, player_str)
-        move = ai.get_hard_ai_move()
-        print(f"[DEBUG] tflite AI ({player_str}) move: {move}")
-        return move  # Will be None if no moves
+        # Cette fonction n'est plus utilisée car nous n'utilisons plus TFLite
+        pass
 
     def get_ntest_move(self, player):
         valid_moves = self.get_valid_moves(player)
@@ -267,8 +253,6 @@ class OthelloBenchmark:
                 move = self.get_medium_move(current_player)
             elif ai_type == "hard":
                 move = self.get_hard_move(current_player)
-            elif ai_type == "tflite":
-                move = self.get_new_tflite_move(current_player)
             elif ai_type == "ntest":
                 move = self.get_ntest_move(current_player)
             end_time = time.time()
@@ -308,11 +292,10 @@ class OthelloBenchmark:
             "random": {"wins": 0, "time": [], "pieces": [], "corners": [], "mobility": []},
             "medium": {"wins": 0, "time": [], "pieces": [], "corners": [], "mobility": []},
             "hard": {"wins": 0, "time": [], "pieces": [], "corners": [], "mobility": []},
-            "tflite": {"wins": 0, "time": [], "pieces": [], "corners": [], "mobility": []},
             "ntest": {"wins": 0, "time": [], "pieces": [], "corners": [], "mobility": []}
         }
 
-        ai_types = ["random", "medium", "hard", "tflite", "ntest"]
+        ai_types = ["random", "medium", "hard", "ntest"]
         total_games = 0
         print("Démarrage du benchmark...")
         for ai1 in ai_types:
@@ -339,8 +322,8 @@ class OthelloBenchmark:
         import matplotlib.pyplot as plt
         import numpy as np
 
-        ai_labels = ["Random", "Medium", "Hard", "Othelai", "NTest"]
-        ai_keys = ["random", "medium", "hard", "tflite", "ntest"]
+        ai_labels = ["Random", "Medium", "Hard", "NTest"]
+        ai_keys = ["random", "medium", "hard", "ntest"]
 
         # Define a solid color for each subplot
         subplot_colors = ["#1f77b4", "#2ca02c", "#ff7f0e", "#9467bd"]
@@ -408,7 +391,7 @@ class OthelloBenchmark:
         # Add explanatory legend at the bottom
         fig.text(0.5, 0.01,
             "Random: Random moves | Medium: Weighted heuristic | Hard: Advanced heuristic | "
-            "Othelai: New AI from AI.py | NTest: Mobility-based AI",
+            "NTest: Mobility-based AI",
             ha='center', va='center', fontsize=13, color="#444444")
 
         plt.savefig("benchmark.png", bbox_inches='tight')
