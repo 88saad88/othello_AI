@@ -51,10 +51,8 @@ class NetworkManager {
             // Attribution des rôles basée sur isServer
             if (isServer) {
                 this.role = 'P1'; // Server = P1 = Black = commence en premier
-                this.log('Assigned role: P1 (Black/Server)', 'info');
             } else {
                 this.role = 'P2'; // Client = P2 = White = joue en second
-                this.log('Assigned role: P2 (White/Client)', 'info');
             }
 
             const serverUrl = 'http://localhost:4321';
@@ -98,6 +96,10 @@ class NetworkManager {
             // Ajouter un handler pour l'attribution de rôle par le serveur
             this.socket.on('role_assigned', (data) => {
                 this.log(`Server assigned role: ${data.role}`, 'info');
+                if (data.role !== this.role) {
+                    this.log(`Role mismatch! Expected ${this.role}, got ${data.role}`, 'error');
+                    alert(`Role mismatch! Expected ${this.role}, got ${data.role}. Please refresh and reconnect.`);
+                }
                 this.role = data.role;
                 if (this.onRoleAssigned) {
                     this.onRoleAssigned(this.role);

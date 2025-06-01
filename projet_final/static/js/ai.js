@@ -91,9 +91,38 @@ class EnhancedAI {
         return bestMove;
     }
 
+    getPiecesToFlipForBoard(board, row, col, player) {
+        const piecesToFlip = [];
+        const directions = [
+            [-1, -1], [-1, 0], [-1, 1],
+            [0, -1],           [0, 1],
+            [1, -1],  [1, 0],  [1, 1]
+        ];
+        for (const [dx, dy] of directions) {
+            let x = row + dx;
+            let y = col + dy;
+            const tempPieces = [];
+            let foundOpponent = false;
+            while (x >= 0 && x < 8 && y >= 0 && y < 8) {
+                if (board[x][y] === null) break;
+                if (board[x][y] === player) {
+                    if (foundOpponent) {
+                        piecesToFlip.push(...tempPieces);
+                    }
+                    break;
+                }
+                foundOpponent = true;
+                tempPieces.push([x, y]);
+                x += dx;
+                y += dy;
+            }
+        }
+        return piecesToFlip;
+    }
+
     makeMoveOnBoardCloned(board, row, col, player) {
         const newBoard = board.map(r => [...r]);
-        const piecesToFlip = this.game.getPiecesToFlip(row, col, player);
+        const piecesToFlip = this.getPiecesToFlipForBoard(board, row, col, player);
         newBoard[row][col] = player;
         for (const [r, c] of piecesToFlip) {
             newBoard[r][c] = player;
@@ -242,7 +271,7 @@ class EnhancedAI {
         const moves = [];
         for (let r = 0; r < 8; r++) {
             for (let c = 0; c < 8; c++) {
-                if (board[r][c] === null && this.game.getPiecesToFlip(r, c, player).length > 0) {
+                if (board[r][c] === null && this.getPiecesToFlipForBoard(board, r, c, player).length > 0) {
                     moves.push({ row: r, col: c });
                 }
             }

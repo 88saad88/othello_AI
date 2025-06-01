@@ -149,14 +149,46 @@ def handle_message(raw_message):
         # Code 0: Initialize the game (Expected from P2)
         if player_role == 'P2' and len(games) == 2:
             print('Game initiated by P2.')
-            # P1 receives code 0 and should respond with their first move
-            # P2 receives code 0 back (optional acknowledgment, not in protocol) or nothing
-            # Let's emit 0 to P1 only to signal game start
+            # P1 reçoit code 0 et doit répondre avec son premier coup
+            # Trouver le sid de P1
+            p1_sid = None
             for sid, game_info in games.items():
                 if game_info['role'] == 'P1':
-                    emit('message', format_message(0), room=sid)
-            # Server doesn't need a specific state for initialized, relies on moves
-
+                    p1_sid = sid
+                    break
+            if p1_sid:
+                # Appliquer le premier coup noir (IA ou joueur)
+                board = games[p1_sid]['board']
+                current_player = games[p1_sid]['current_player']
+                # Chercher un coup valide pour noir
+                move_found = False
+                for row in range(8):
+                    for col in range(8):
+                        if is_valid_move(board, row, col, 'black'):
+                            flips = get_flips(board, row, col, 'black')
+                            board[row][col] = 'black'
+                            for fx, fy in flips:
+                                board[fx][fy] = 'black'
+                            move_str = chr(65 + col) + str(row + 1)
+                            # Mettre à jour le joueur courant
+                            next_player = get_opponent('black')
+                            games[p1_sid]['current_player'] = next_player
+                            # Mettre à jour aussi pour P2
+                            for sid2, game_info2 in games.items():
+                                games[sid2]['board'] = [r[:] for r in board]
+                                games[sid2]['current_player'] = next_player
+                            # Envoyer le coup à P2
+                            for sid2, game_info2 in games.items():
+                                if game_info2['role'] == 'P2':
+                                    emit('message', format_message(1, move_str, 'B', json.dumps(board)), room=sid2)
+                            move_found = True
+                            break
+                    if move_found:
+                        break
+                # Envoyer code 0 à P1 pour signaler le début (optionnel)
+                emit('message', format_message(0), room=p1_sid)
+            else:
+                print('No P1 found for game init!')
         else:
             print(f'Invalid Code 0 received from {player_role} (expected P2 or game not full).')
             emit('message', format_message(-5), room=request.sid) # Message misunderstood
@@ -181,7 +213,7 @@ def handle_message(raw_message):
 
             # Convertir le coup
             col = ord(move[0]) - 65
-            row = int(move[1]) - 1
+            row = int(move[1:]) - 1
 
             # Validation stricte du tour
             if color != current_player:
