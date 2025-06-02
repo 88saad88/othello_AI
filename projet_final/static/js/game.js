@@ -18,6 +18,10 @@ class OthelloGame {
         this.initGameRetryTimer = null;
         this.hasReceivedFirstMove = false;
         this.isNetworkAIThinking = false;
+        this.networkAITimeoutTimer = null; // New timeout timer for network AI
+        this.maxNetworkAITimeout = 15000; // 15 seconds timeout
+        this.lastMoveTimestamp = null; // Track last move time
+        this.opponentMonitoringTimer = null; // Timer to monitor if opponent can play
         
         // Get references to status elements
         this.playerRoleElement = document.getElementById('player-role');
@@ -497,6 +501,9 @@ class OthelloGame {
             }
         }
         console.log("Valid moves updated:", Array.from(this.validMoves));
+        
+        // Remove automatic timeout triggering to avoid desynchronization
+        
         this.renderBoard(); // Force re-render to update valid moves display
     }
 
@@ -875,6 +882,10 @@ class OthelloGame {
         if (this.aiInterval) clearInterval(this.aiInterval);
         this.isAIThinking = false;
         this.isNetworkAIThinking = false;
+        this.clearNetworkAITimeout();
+        this.clearOpponentMonitoring();
+        this.lastMoveTimestamp = null;
+        
         // Reset all state
         this.board = Array(8).fill().map(() => Array(8).fill(null));
         this.currentPlayer = 'black';
@@ -1286,27 +1297,34 @@ class OthelloGame {
         // Arrêter le retry d'init dès qu'on reçoit ce message
         this.hasReceivedFirstMove = true;
         this.stopInitGameRetry();
+        
+        // Reinitialize the board to ensure clean state
+        this.initializeBoard();
+        this.currentPlayer = 'black'; // Black (P1) always starts first
+        document.getElementById('current-player').textContent = 'Black';
+        this.updateValidMoves();
+        this.initGameButton.style.display = 'none';
+        
         if (this.networkManager.role === 'P1') {
+            // P1 (Black) starts the game
             this.gameStatusMessageElement.textContent = "Game started! Your turn (Black).";
-            this.currentPlayer = 'black';
-            document.getElementById('current-player').textContent = 'Black';
-            this.updateValidMoves();
-            this.initGameButton.style.display = 'none';
             const boardElement = document.getElementById('game-board');
             if (boardElement) {
                 boardElement.style.pointerEvents = 'auto';
             }
-            // IA vs IA online : ne lancer l'IA que si c'est à NOUS de jouer
-            if (this.gameMode === 'ia-vs-ia' && this.networkManager.role === 'P1' && this.currentPlayer === 'black') {
-                setTimeout(() => this.makeNetworkAIMove(), 600);
+            // IA vs IA online : launch AI only if we are P1 and it's black's turn
+            if (this.gameMode === 'ia-vs-ia') {
+                console.log('[onGameInitiatedByOpponent] P1 in IA vs IA mode, starting AI move...');
+                if (this.validMoves.size > 0) {
+                    setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 600);
+                } else {
+                    console.log('[onGameInitiatedByOpponent] P1 has no valid moves at start. Triggering timeout check...');
+                    setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 100);
+                }
             }
         } else {
-            // Côté client (P2)
+            // P2 (White) waits for P1's first move
             this.gameStatusMessageElement.textContent = "Game started! Waiting for opponent's move...";
-            this.currentPlayer = 'black';
-            document.getElementById('current-player').textContent = 'Black';
-            this.updateValidMoves();
-            this.initGameButton.style.display = 'none';
             const boardElement = document.getElementById('game-board');
             if (boardElement) {
                 boardElement.style.pointerEvents = 'none';
@@ -1315,129 +1333,136 @@ class OthelloGame {
     }
 
     async onOpponentMoveReceived(move, playerProtocol, boardJson) {
-        console.log('[Network Callback] onOpponentMoveReceived', move, playerProtocol, boardJson);
+        console.log('[Network Callback] onOpponentMoveReceived', new Date().toLocaleTimeString(), move, playerProtocol, boardJson);
+        this.lastMoveTimestamp = Date.now();
+        
+        // Clear any pending AI timeout since we received a response
+        this.clearNetworkAITimeout();
+        this.isNetworkAIThinking = false;
+        
         // Arrêter le retry d'init dès qu'on reçoit ce message
         this.hasReceivedFirstMove = true;
         this.stopInitGameRetry();
+
         if (boardJson) {
             // LOG: Plateau local avant synchro
-            console.log('[SYNC] Plateau local AVANT synchro:', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
+            console.log('[SYNC] Plateau local AVANT synchro:', new Date().toLocaleTimeString(), JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
             this.board = JSON.parse(boardJson);
-            // LOG: Plateau local après synchro
-            console.log('[SYNC] Plateau local APRES synchro:', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-            this.renderBoard();
-            this.updateValidMoves();
-            // On suppose que le serveur a déjà alterné le joueur courant
-            const playerColor = playerProtocol === 'B' ? 'black' : 'white';
-            this.currentPlayer = playerColor === 'black' ? 'white' : 'black';
-            console.log('[SYNC] currentPlayer mis à jour après réception:', this.currentPlayer, 'role local:', this.networkManager.role);
-            // Activation du plateau si c'est au tour du joueur local
-            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-            if (this.currentPlayer === localPlayerColor) {
+            
+            // Handle NONE move (opponent passed)
+            if (move === 'NONE') {
+                console.log('[SYNC] Opponent sent NONE - they passed their turn');
+                // The server has already switched the turn, so currentPlayer should be us
+                const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+                this.currentPlayer = localPlayerColor;
+                
+                console.log('[SYNC] Turn passed to us after opponent NONE move');
+                document.getElementById('current-player').textContent = localPlayerColor === 'black' ? 'Black' : 'White';
+                this.updateValidMoves();
+                this.updateScores();
+                
+                // Update UI - it's our turn now
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) boardElement.style.pointerEvents = 'auto';
-                this.gameStatusMessageElement.textContent = "Your turn!";
-                if (this.validMoves.size === 0) {
-                    this.gameStatusMessageElement.textContent = "No valid moves for you. Waiting for opponent...";
-                    if (boardElement) boardElement.style.pointerEvents = 'none';
-                }
-            } else {
-                const boardElement = document.getElementById('game-board');
-                if (boardElement) boardElement.style.pointerEvents = 'none';
-                this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
-            }
-            // IA vs IA online : ne lancer l'IA que si c'est à NOUS de jouer, APRES toutes les maj
-            this.isNetworkAIThinking = false;
-            if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === localPlayerColor) {
-                console.log('[SYNC][PRE-IA] Plateau juste avant IA:', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-                setTimeout(() => this.makeNetworkAIMove(), 600);
-            }
-            return;
-        }
-        const playerColor = playerProtocol === 'B' ? 'black' : 'white';
-        const col = move.charCodeAt(0) - 65;
-        const row = parseInt(move.substring(1)) - 1;
-        console.log('Avant coup (réseau):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-        if (row >= 0 && row < 8 && col >= 0 && col < 8) {
-            this.currentPlayer = playerColor;
-            this.gameStatusMessageElement.textContent = `Opponent played ${move}. Applying move...`;
-            try {
-                await this.executeMoveAndAnimate(row, col);
-                this.renderBoard(); // Force update visuel après coup réseau
-                this.currentPlayer = playerColor === 'black' ? 'white' : 'black';
-                console.log('Changement de joueur après coup réseau, nouveau currentPlayer:', this.currentPlayer);
-                document.getElementById('current-player').textContent =
-                    this.currentPlayer === 'black' ? 'Black' : 'White';
-                this.updateValidMoves();
-                this.networkManager.log(`Executed opponent move ${move} (${playerColor})`, 'success');
+                this.gameStatusMessageElement.textContent = "Opponent passed. Your turn!";
+                
+                // Check for game over first
                 if (this.checkGameOver()) {
+                    console.log('[onOpponentMoveReceived] Game Over detected after processing move.');
                     return;
                 }
-                const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-                if (this.currentPlayer === localPlayerColor) {
-                    const boardElement = document.getElementById('game-board');
-                    if (boardElement) {
-                        boardElement.style.pointerEvents = 'auto';
-                    }
-                    this.gameStatusMessageElement.textContent = "Your turn!";
-                    if (this.validMoves.size === 0) {
-                        console.log("No valid moves for current player. Checking next player.");
-                        this.gameStatusMessageElement.textContent = `No valid moves for you. Waiting for opponent...`;
-                        const boardElement = document.getElementById('game-board');
-                        if (boardElement) {
-                            boardElement.style.pointerEvents = 'none';
-                        }
+
+                // IA vs IA online: trigger AI move if it's our turn
+                if (this.gameMode === 'ia-vs-ia') {
+                    console.log('[SYNC][PRE-IA] Triggering AI move:', new Date().toLocaleTimeString(), 'currentPlayer:', this.currentPlayer, 'localPlayerColor:', localPlayerColor, 'validMoves.size:', this.validMoves.size);
+                    if (this.validMoves.size > 0) {
+                        // Use a delay to ensure UI updates are processed
+                        setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 200);
                     } else {
-                        this.gameStatusMessageElement.textContent = "Your turn!";
+                        // No valid moves for us - immediately trigger timeout to check turn passing
+                        console.log('[SYNC][PRE-IA] No valid moves for us. Triggering immediate timeout check...');
+                        setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 100);
                     }
+                }
+            }
+            
+            // Determine the current player based on server state for normal moves
+            // The playerProtocol indicates who just played, so next player is the opposite
+            const lastPlayerColor = playerProtocol === 'B' ? 'black' : 'white';
+            this.currentPlayer = lastPlayerColor === 'black' ? 'white' : 'black';
+
+            // LOG: Plateau local APRES synchro
+            console.log('[SYNC] Plateau local APRES synchro:', new Date().toLocaleTimeString(), JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
+            console.log('[SYNC] currentPlayer mis à jour après réception:', new Date().toLocaleTimeString(), this.currentPlayer, 'role local:', this.networkManager.role);
+
+            // Update UI and valid moves based on the new state
+            this.renderBoard();
+            this.updateValidMoves();
+
+            // Determine local player color and update UI accordingly
+            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            const isMyTurn = this.currentPlayer === localPlayerColor;
+            
+            // Update UI based on turn
+            const boardElement = document.getElementById('game-board');
+            if (isMyTurn && this.validMoves.size > 0) {
+                if (boardElement) boardElement.style.pointerEvents = 'auto';
+                this.gameStatusMessageElement.textContent = "Your turn!";
+            } else {
+                if (boardElement) boardElement.style.pointerEvents = 'none';
+                if (this.validMoves.size === 0) {
+                    this.gameStatusMessageElement.textContent = `No valid moves. Waiting...`;
                 } else {
-                    const boardElement = document.getElementById('game-board');
-                    if (boardElement) {
-                        boardElement.style.pointerEvents = 'none';
-                    }
                     this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
                 }
-                console.log('Après coup (réseau):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-            } catch (error) {
-                console.error("Error executing opponent move animation:", error);
-                this.networkManager.log(`Error executing opponent move ${move}: ${error.message}`, 'error');
-                this.gameStatusMessageElement.textContent = "Error applying opponent move. Game aborted.";
-                this.resetGame();
-                this.networkManager.isConnected = false;
-                if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-                this.initGameButton.style.display = 'none';
-                const boardElement = document.getElementById('game-board');
-                if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
+            }
+
+            // Check for game over first
+            if (this.checkGameOver()) {
+                console.log('[onOpponentMoveReceived] Game Over detected after processing move.');
+                this.renderBoard();
+                return;
+            }
+
+            // IA vs IA online: trigger AI move if it's our turn
+            if (this.gameMode === 'ia-vs-ia' && isMyTurn) {
+                console.log('[SYNC][PRE-IA] Triggering AI move:', new Date().toLocaleTimeString(), 'currentPlayer:', this.currentPlayer, 'localPlayerColor:', localPlayerColor, 'validMoves.size:', this.validMoves.size);
+                if (this.validMoves.size > 0) {
+                    // Use a delay to ensure UI updates are processed
+                    setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 200);
+                } else {
+                    // No valid moves for us - immediately trigger timeout to check turn passing
+                    console.log('[SYNC][PRE-IA] No valid moves for us. Triggering immediate timeout check...');
+                    setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 100);
+                }
             }
         } else {
-            console.error('Invalid move format received:', move);
-            this.networkManager.log(`Received invalid move format: ${move}`, 'error');
-            this.gameStatusMessageElement.textContent = "Received invalid move format from opponent. Game aborted.";
-            this.resetGame();
-            this.networkManager.isConnected = false;
-            if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
-            this.initGameButton.style.display = 'none';
-            const boardElement = document.getElementById('game-board');
-            if (boardElement) { boardElement.style.pointerEvents = 'auto'; }
-        }
-        if (this.gameMode === 'ia-vs-ia') {
-            // Dès qu'on reçoit un coup adverse, on joue automatiquement si c'est à nous
-            if ((this.isServer && this.currentPlayer === 'black') || (!this.isServer && this.currentPlayer === 'white')) {
-                setTimeout(() => this.makeNetworkAIMove(), 600);
-            }
+            console.warn('Received move without boardJson. This fallback logic might be a source of desync.');
+            this.networkManager.log(`Received move without boardJson: ${move}. State may be inconsistent.`, 'warning');
+            this.gameStatusMessageElement.textContent = "Received move with incomplete data. Game state may be inconsistent.";
         }
     }
 
     onGameEnded(winner) {
-        console.log('[Network Callback] onGameEnded', winner);
-        let message = 'Game Over. ';
-        if (winner === 'B') message += 'Black wins!';
-        else if (winner === 'W') message += 'White wins!';
-        else if (winner === 'NONE') message += 'It\'s a draw!';
-        else if (winner === 'ABORTED') message += 'Game aborted.';
-        else message += `Unknown outcome: ${winner}`;
-        this.gameStatusMessageElement.textContent = message;
-        this.showGameOver();
+        console.log('[Network Callback] onGameEnded - Final game state processing', winner);
+        
+        // Force a final board and score update to ensure we have the latest state
+        this.renderBoard();
+        this.updateScores();
+        console.log('[onGameEnded] Final scores - Black:', this.countPieces('black'), 'White:', this.countPieces('white'));
+        
+        // Show the game over message after ensuring UI is updated
+        setTimeout(() => {
+            let message = 'Game Over. ';
+            if (winner === 'B') message += 'Black wins!';
+            else if (winner === 'W') message += 'White wins!';
+            else if (winner === 'NONE') message += 'It\'s a draw!';
+            else if (winner === 'ABORTED') message += 'Game aborted.';
+            else message += `Unknown outcome: ${winner}`;
+            this.gameStatusMessageElement.textContent = message;
+            this.showGameOver();
+        }, 100); // Reduced delay since board should already be updated
+        
         this.networkManager.isConnected = false;
         if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
         this.initGameButton.style.display = 'none';
@@ -1481,6 +1506,7 @@ class OthelloGame {
 
     onIllegalMove() {
         console.log('[Network Callback] onIllegalMove');
+        this.clearNetworkAITimeout();
         this.isNetworkAIThinking = false;
         this.networkManager.log('Server reported Illegal Move (-3)', 'warning');
         this.gameStatusMessageElement.textContent = "Your last move was illegal. Please try again.";
@@ -1489,6 +1515,15 @@ class OthelloGame {
             boardElement.style.pointerEvents = 'auto';
         }
         this.updateValidMoves();
+        
+        // If in IA vs IA mode and it's still our turn, retry with a different move
+        if (this.gameMode === 'ia-vs-ia') {
+            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            if (this.currentPlayer === localPlayerColor && this.validMoves.size > 0) {
+                console.log('[onIllegalMove] Retrying AI move after illegal move in 1 second...');
+                setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 1000);
+            }
+        }
     }
 
     onMessageMisunderstood() {
@@ -1596,30 +1631,151 @@ class OthelloGame {
         });
     }
 
-    async makeNetworkAIMove() {
-        if (this.gameMode !== 'ia-vs-ia' || !this.networkManager.isConnected) return;
-        if (this.validMoves.size === 0) return;
-        if (this.isNetworkAIThinking) return;
+    async makeNetworkAIMoveWithTimeout() {
+        // Clear any existing timeout first
+        this.clearNetworkAITimeout();
+        
+        // Determine timeout duration based on whether current player has valid moves
         const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-        if (this.currentPlayer !== localPlayerColor) return;
-        this.isNetworkAIThinking = true;
-        const enhancedAI = new EnhancedAI(this);
-        const move = enhancedAI.getMove();
-        if (move) {
-            const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
-            const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
-            this.networkManager.sendMove(moveStr, playerProtocol);
-            // Wait for the move to be processed and the turn to switch
-            setTimeout(() => {
-                this.isNetworkAIThinking = false;
-                // Check if it's still the AI's turn and continue
-                const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-                if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === localPlayerColor && this.validMoves.size > 0) {
-                    this.makeNetworkAIMove();
-                }
-            }, 800);
-        } else {
+        const hasValidMoves = this.currentPlayer === localPlayerColor && this.validMoves.size > 0;
+        const timeoutDuration = hasValidMoves ? this.maxNetworkAITimeout : 1000; // 1 second if no moves, 15 seconds if moves available
+        
+        console.log('[makeNetworkAIMoveWithTimeout] Setting timeout:', timeoutDuration, 'ms, hasValidMoves:', hasValidMoves, 'validMoves.size:', this.validMoves.size);
+        
+        // Set up timeout to prevent getting stuck
+        this.networkAITimeoutTimer = setTimeout(() => {
+            console.warn('[TIMEOUT] Network AI move timed out. Resetting state.');
             this.isNetworkAIThinking = false;
+            this.networkAITimeoutTimer = null;
+            
+            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            
+            // Simple retry logic - if we should be playing and have moves, try again
+            if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === localPlayerColor && this.validMoves.size > 0) {
+                console.log('[TIMEOUT] Retrying AI move after timeout...');
+                setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 500);
+            }
+        }, timeoutDuration);
+        
+        // Now attempt the AI move
+        await this.makeNetworkAIMove();
+    }
+
+    async makeNetworkAIMove() {
+        if (this.gameMode !== 'ia-vs-ia' || !this.networkManager.isConnected) {
+            console.log('[makeNetworkAIMove] Not in IA vs IA mode or not connected.');
+            return;
+        }
+        
+        if (this.isNetworkAIThinking) {
+            console.log('[makeNetworkAIMove] AI is already thinking. Aborting.', new Date().toLocaleTimeString());
+            return;
+        }
+        
+        const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+        if (this.currentPlayer !== localPlayerColor) {
+            console.log('[makeNetworkAIMove] Not my turn.', new Date().toLocaleTimeString(), 'currentPlayer:', this.currentPlayer, 'localPlayerColor:', localPlayerColor);
+            return;
+        }
+        
+        // Check if AI has any valid moves
+        if (this.validMoves.size === 0) {
+            console.log('[makeNetworkAIMove] No valid moves for', this.currentPlayer, '. Sending NONE move.');
+            this.isNetworkAIThinking = false;
+            this.clearNetworkAITimeout();
+            
+            // Send NONE move according to protocol
+            const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
+            console.log('[makeNetworkAIMove] AI (for', this.currentPlayer, ') sending NONE move', new Date().toLocaleTimeString());
+            this.networkManager.sendMove('NONE', playerProtocol);
+            return;
+        }
+
+        this.isNetworkAIThinking = true;
+        console.log('[makeNetworkAIMove] AI (for', this.currentPlayer, ') is calculating move...', new Date().toLocaleTimeString());
+
+        try {
+            // Add a small delay for AI "thinking" time
+            await new Promise(resolve => setTimeout(resolve, 300));
+            
+            const enhancedAI = new EnhancedAI(this);
+            const move = enhancedAI.getMove();
+
+            if (move && this.isNetworkAIThinking) { // Double-check we're still supposed to be thinking
+                const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
+                const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
+                console.log('[makeNetworkAIMove] AI (for', this.currentPlayer, ') sending move:', moveStr, new Date().toLocaleTimeString());
+                this.networkManager.sendMove(moveStr, playerProtocol);
+                // isNetworkAIThinking will be reset when server responds or timeout occurs
+            } else if (!move) {
+                console.warn('[makeNetworkAIMove] AI (for', this.currentPlayer, ') returned no move, but validMoves > 0. No message sent.', new Date().toLocaleTimeString());
+                this.isNetworkAIThinking = false;
+                this.clearNetworkAITimeout();
+            } else {
+                console.log('[makeNetworkAIMove] AI thinking was cancelled before sending move.');
+                this.isNetworkAIThinking = false;
+                this.clearNetworkAITimeout();
+            }
+        } catch (error) {
+            console.error('[makeNetworkAIMove] Error during AI move calculation:', error);
+            this.isNetworkAIThinking = false;
+            this.clearNetworkAITimeout();
+        }
+    }
+
+    clearNetworkAITimeout() {
+        if (this.networkAITimeoutTimer) {
+            clearTimeout(this.networkAITimeoutTimer);
+            this.networkAITimeoutTimer = null;
+        }
+    }
+
+    startOpponentMonitoring() {
+        // Clear any existing monitoring
+        if (this.opponentMonitoringTimer) {
+            clearTimeout(this.opponentMonitoringTimer);
+        }
+
+        // Monitor if opponent can play every 3 seconds
+        this.opponentMonitoringTimer = setTimeout(() => {
+            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            const opponentColor = localPlayerColor === 'black' ? 'white' : 'black';
+            
+            // Check if it's still opponent's turn and they have no valid moves
+            if (this.currentPlayer === opponentColor) {
+                const opponentMoves = this.getValidMovesForBoard(this.board, opponentColor);
+                
+                if (opponentMoves.length === 0) {
+                    console.log('[MONITORING] Opponent has no valid moves. Taking back the turn...');
+                    
+                    // Take back the turn
+                    this.currentPlayer = localPlayerColor;
+                    document.getElementById('current-player').textContent = localPlayerColor === 'black' ? 'Black' : 'White';
+                    this.updateValidMoves();
+                    this.updateScores();
+                    
+                    // Check if we can play
+                    if (this.validMoves.size > 0) {
+                        console.log('[MONITORING] We can play after taking back turn. Triggering AI...');
+                        this.gameStatusMessageElement.textContent = "Opponent passed. Your turn!";
+                        setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 200);
+                    } else {
+                        console.log('[MONITORING] Neither player can play. Game over.');
+                        this.showGameOver();
+                    }
+                } else {
+                    console.log('[MONITORING] Opponent still has moves. Continuing to wait...');
+                    // Continue monitoring
+                    this.startOpponentMonitoring();
+                }
+            }
+        }, 3000); // Check every 3 seconds
+    }
+
+    clearOpponentMonitoring() {
+        if (this.opponentMonitoringTimer) {
+            clearTimeout(this.opponentMonitoringTimer);
+            this.opponentMonitoringTimer = null;
         }
     }
 }

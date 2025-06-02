@@ -24,6 +24,9 @@ class NetworkManager {
         this.onMoveLost = null;
         this.onGameAborted = null;
 
+        // Store pending game end info
+        this.pendingGameEnd = null;
+
         // Get communication log element
         this.commsLogElement = document.getElementById('comms-log');
     }
@@ -187,12 +190,11 @@ class NetworkManager {
                 if (args.length >= 1) {
                     const winner = args[0];
                     this.log(`Received Game End (Code 2). Winner: ${winner}`, 'info');
-                    if (this.onGameEnded) {
-                        console.log('CALLING onGameEnded from NetworkManager');
-                        this.onGameEnded(winner);
-                    } else {
-                        console.log('onGameEnded is not set!');
-                    }
+                    
+                    // Store the game end info but don't process it yet
+                    this.pendingGameEnd = { winner };
+                    
+                    // Send OK response and wait for final -1 confirmation
                     this.sendOK();
                 } else {
                     this.log(`Received malformed Game End message (Code 2) with args: ${args.join('|')}`, 'error');
@@ -221,7 +223,16 @@ class NetworkManager {
                 break;
             case -1:
                 this.log('Received OK acknowledgment (Code -1)', 'success');
-                if (this.onOK) {
+                
+                // Check if this is the final confirmation for a pending game end
+                if (this.pendingGameEnd) {
+                    console.log('Processing pending game end after receiving final -1');
+                    if (this.onGameEnded) {
+                        console.log('CALLING onGameEnded from NetworkManager');
+                        this.onGameEnded(this.pendingGameEnd.winner);
+                    }
+                    this.pendingGameEnd = null;
+                } else if (this.onOK) {
                     console.log('CALLING onOK from NetworkManager');
                     this.onOK();
                 } else {

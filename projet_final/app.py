@@ -149,48 +149,30 @@ def handle_message(raw_message):
         # Code 0: Initialize the game (Expected from P2)
         if player_role == 'P2' and len(games) == 2:
             print('Game initiated by P2.')
-            # P1 reçoit code 0 et doit répondre avec son premier coup
-            # Trouver le sid de P1
+            # Find P1
             p1_sid = None
             for sid, game_info in games.items():
                 if game_info['role'] == 'P1':
                     p1_sid = sid
                     break
+            
             if p1_sid:
-                # Appliquer le premier coup noir (IA ou joueur)
-                board = games[p1_sid]['board']
-                current_player = games[p1_sid]['current_player']
-                # Chercher un coup valide pour noir
-                move_found = False
-                for row in range(8):
-                    for col in range(8):
-                        if is_valid_move(board, row, col, 'black'):
-                            flips = get_flips(board, row, col, 'black')
-                            board[row][col] = 'black'
-                            for fx, fy in flips:
-                                board[fx][fy] = 'black'
-                            move_str = chr(65 + col) + str(row + 1)
-                            # Mettre à jour le joueur courant
-                            next_player = get_opponent('black')
-                            games[p1_sid]['current_player'] = next_player
-                            # Mettre à jour aussi pour P2
-                            for sid2, game_info2 in games.items():
-                                games[sid2]['board'] = [r[:] for r in board]
-                                games[sid2]['current_player'] = next_player
-                            # Envoyer le coup à P2
-                            for sid2, game_info2 in games.items():
-                                if game_info2['role'] == 'P2':
-                                    emit('message', format_message(1, move_str, 'B', json.dumps(board)), room=sid2)
-                            move_found = True
-                            break
-                    if move_found:
-                        break
-                # Envoyer code 0 à P1 pour signaler le début (optionnel)
+                # Ensure both players have the same initial board state
+                initial_board_state = initial_board()
+                for sid, game_info in games.items():
+                    games[sid]['board'] = [row[:] for row in initial_board_state]
+                    games[sid]['current_player'] = 'black'  # Black (P1) always starts
+                
+                print(f'Game initialized. P1 (Black) to play first.')
+                # Send code 0 to P1 to signal game start
                 emit('message', format_message(0), room=p1_sid)
+                # Send OK to P2 to confirm initialization
+                emit('message', format_message(-1), room=request.sid)
             else:
                 print('No P1 found for game init!')
+                emit('message', format_message(-2), room=request.sid)
         else:
-            print(f'Invalid Code 0 received from {player_role} (expected P2 or game not full).')
+            print(f'Invalid Code 0 received from {player_role} (expected P2 with 2 players connected).')
             emit('message', format_message(-5), room=request.sid) # Message misunderstood
 
     elif code == 1:
@@ -199,6 +181,12 @@ def handle_message(raw_message):
             player_color_protocol = args[1]
             expected_player_role = 'P1' if player_color_protocol == 'B' else 'P2'
             color = 'black' if player_color_protocol == 'B' else 'white'
+
+            # Validation du rôle du joueur
+            if games[request.sid]['role'] != expected_player_role:
+                print(f"Player role mismatch: {games[request.sid]['role']} tried to play as {expected_player_role}")
+                emit('message', format_message(-3), room=request.sid)
+                return
 
             # Trouver l'autre joueur
             other_player_sid = None
@@ -211,19 +199,82 @@ def handle_message(raw_message):
             board = games[request.sid]['board']
             current_player = games[request.sid]['current_player']
 
-            # Convertir le coup
-            col = ord(move[0]) - 65
-            row = int(move[1:]) - 1
-
             # Validation stricte du tour
             if color != current_player:
-                print(f"Not {color}'s turn!")
+                print(f"Not {color}'s turn! Current player is {current_player}")
                 emit('message', format_message(-3), room=request.sid)
                 return
 
+            # Handle NONE move (player cannot play)
+            if move == 'NONE':
+                print(f"Player {color} sent NONE - cannot play, passing turn")
+                
+                # Check if opponent can play
+                next_player = get_opponent(color)
+                opponent_moves = []
+                for row in range(8):
+                    for col in range(8):
+                        if is_valid_move(board, row, col, next_player):
+                            opponent_moves.append((row, col))
+                
+                if len(opponent_moves) > 0:
+                    # Opponent can play, pass turn
+                    games[request.sid]['current_player'] = next_player
+                    if other_player_sid:
+                        games[other_player_sid]['current_player'] = next_player
+                    
+                    print(f"Turn passed from {color} to {next_player}")
+                    
+                    # Send NONE move to other player to notify the pass
+                    if other_player_sid:
+                        emit('message', format_message(1, 'NONE', player_color_protocol, json.dumps(board)), room=other_player_sid)
+                        emit('message', format_message(-1), room=request.sid)
+                    else:
+                        emit('message', format_message(-2), room=request.sid)
+                else:
+                    # Neither player can play - game over
+                    print(f"Neither player can play after {color} sent NONE - game over")
+                    # Determine winner by counting pieces
+                    black_count = sum(row.count('black') for row in board)
+                    white_count = sum(row.count('white') for row in board)
+                    
+                    if black_count > white_count:
+                        winner = 'B'
+                    elif white_count > black_count:
+                        winner = 'W'
+                    else:
+                        winner = 'NONE'
+                    
+                    # Send game end to both players
+                    emit('message', format_message(2, winner), room=request.sid)
+                    if other_player_sid:
+                        emit('message', format_message(2, winner), room=other_player_sid)
+                return
+
+            # Check if this is the first move of the game (board still in initial state)
+            is_initial_board = True
+            initial_state = initial_board()
+            for row in range(8):
+                for col in range(8):
+                    if board[row][col] != initial_state[row][col]:
+                        is_initial_board = False
+                        break
+                if not is_initial_board:
+                    break
+            
+            # If it's the first move, ensure it comes from P1 (Black)
+            if is_initial_board and (color != 'black' or games[request.sid]['role'] != 'P1'):
+                print(f"First move must be from P1 (Black), but received from {games[request.sid]['role']} playing {color}")
+                emit('message', format_message(-3), room=request.sid)
+                return
+
+            # Convertir le coup (only for non-NONE moves)
+            col = ord(move[0]) - 65
+            row = int(move[1:]) - 1
+
             # Vérifier la validité du coup Othello
             if not is_valid_move(board, row, col, color):
-                print(f"Invalid move: not a valid Othello move")
+                print(f"Invalid move: {move} not a valid Othello move for {color}")
                 emit('message', format_message(-3), room=request.sid)
                 return
 
@@ -240,12 +291,61 @@ def handle_message(raw_message):
                 games[other_player_sid]['board'] = [row[:] for row in board]
                 games[other_player_sid]['current_player'] = next_player
 
-            # Relayer le coup à l'autre joueur avec l'état du plateau
+            print(f"Move {move} by {color} applied. Next player: {next_player}")
+
+            # ALWAYS send the move normally first
             if other_player_sid:
                 emit('message', format_message(1, move, player_color_protocol, json.dumps(board)), room=other_player_sid)
                 emit('message', format_message(-1), room=request.sid)
             else:
                 emit('message', format_message(-2), room=request.sid)
+
+            # THEN check for game over after the move has been sent
+            next_player_moves = []
+            for r in range(8):
+                for c in range(8):
+                    if is_valid_move(board, r, c, next_player):
+                        next_player_moves.append((r, c))
+            
+            current_player_moves = []
+            for r in range(8):
+                for c in range(8):
+                    if is_valid_move(board, r, c, color):
+                        current_player_moves.append((r, c))
+            
+            # Check if board is full or no moves available for either player
+            board_full = True
+            for r in range(8):
+                for c in range(8):
+                    if board[r][c] is None:
+                        board_full = False
+                        break
+                if not board_full:
+                    break
+            
+            game_over = board_full or (len(next_player_moves) == 0 and len(current_player_moves) == 0)
+            
+            if game_over:
+                print(f"Game over detected after move {move}")
+                
+                # Determine winner and send game end
+                black_count = sum(row.count('black') for row in board)
+                white_count = sum(row.count('white') for row in board)
+                
+                if black_count > white_count:
+                    winner = 'B'
+                elif white_count > black_count:
+                    winner = 'W'
+                else:
+                    winner = 'NONE'
+                
+                print(f"Game over. Winner: {winner} (Black: {black_count}, White: {white_count})")
+                
+                # Send game end to both players  
+                emit('message', format_message(2, winner), room=request.sid)
+                if other_player_sid:
+                    emit('message', format_message(2, winner), room=other_player_sid)
+                return
         else:
             emit('message', format_message(-5), room=request.sid)
 
@@ -320,6 +420,13 @@ def handle_message(raw_message):
         # Code -1: OK
         print(f'Received OK (-1) from {player_role}')
         # Client-side logic will handle what receiving -1 means in context
+        
+        # If this is a response to a game end (code 2), send final confirmation
+        # We can track this by checking if there are still active games
+        if request.sid in games:
+            # Send final -1 confirmation back to client
+            emit('message', format_message(-1), room=request.sid)
+            print(f'Sent final -1 confirmation to {player_role}')
         pass
 
     elif code == -2:
