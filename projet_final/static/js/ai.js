@@ -77,6 +77,14 @@ class TranspositionTable {
 class EnhancedAI {
     constructor(game) {
         this.game = game;
+        // Strategic weights for different game phases
+        this.weights = {
+            corner: 100,    // Highest priority
+            edge: 20,       // Second priority
+            mobility: 10,   // Important for flexibility
+            stability: 15,  // Important for maintaining position
+            parity: 5       // Least priority but still important
+        };
     }
 
     getMove() {
@@ -241,52 +249,198 @@ class EnhancedAI {
             }
         }
 
-        // Mobility evaluation
-        const myMoves = this.getValidMovesForBoard(board, player).length;
-        const oppMoves = this.getValidMovesForBoard(board, this.getOpponent(player)).length;
-        score += (myMoves - oppMoves) * 10;
-
-        // Corner bonus (corners are extremely valuable)
-        const corners = [[0,0], [0,7], [7,0], [7,7]];
-        for (const [r, c] of corners) {
-            if (board[r][c] === player) score += 25;
-            else if (board[r][c] === this.getOpponent(player)) score -= 25;
-        }
-
-        // Stability evaluation (pieces that can't be flipped)
-        score += this.evaluateStability(board, player) * 5;
+        // Add strategic evaluations
+        score += this.evaluateCorners(board, player) * this.weights.corner;
+        score += this.evaluateEdges(board, player) * this.weights.edge;
+        score += this.evaluateMobility(board, player) * this.weights.mobility;
+        score += this.evaluateStability(board, player) * this.weights.stability;
+        score += this.evaluateParity(board, player) * this.weights.parity;
 
         return score;
     }
 
-    evaluateStability(board, player) {
-        let stability = 0;
-        
-        // Check corners (always stable if occupied)
+    evaluateCorners(board, player) {
         const corners = [[0,0], [0,7], [7,0], [7,7]];
+        let score = 0;
+        
         for (const [r, c] of corners) {
-            if (board[r][c] === player) stability += 4;
-            else if (board[r][c] === this.getOpponent(player)) stability -= 4;
+            if (board[r][c] === player) {
+                score += 1;
+                // Bonus for controlling adjacent edges
+                score += this.evaluateCornerAdjacentEdges(board, r, c, player) * 0.5;
+            }
+            else if (board[r][c] === this.getOpponent(player)) {
+                score -= 1;
+            }
         }
         
-        // Check edges (more stable than center)
-        for (let i = 0; i < 8; i++) {
-            // Top and bottom edges
-            if (board[0][i] === player) stability += 2;
-            else if (board[0][i] === this.getOpponent(player)) stability -= 2;
+        return score;
+    }
+
+    evaluateCornerAdjacentEdges(board, cornerRow, cornerCol, player) {
+        let score = 0;
+        const opponent = this.getOpponent(player);
+        
+        // Check horizontal edge
+        for (let c = 1; c < 7; c++) {
+            if (cornerRow === 0) {
+                if (board[0][c] === player) score += 1;
+                else if (board[0][c] === opponent) score -= 1;
+            } else {
+                if (board[7][c] === player) score += 1;
+                else if (board[7][c] === opponent) score -= 1;
+            }
+        }
+        
+        // Check vertical edge
+        for (let r = 1; r < 7; r++) {
+            if (cornerCol === 0) {
+                if (board[r][0] === player) score += 1;
+                else if (board[r][0] === opponent) score -= 1;
+            } else {
+                if (board[r][7] === player) score += 1;
+                else if (board[r][7] === opponent) score -= 1;
+            }
+        }
+        
+        return score;
+    }
+
+    evaluateEdges(board, player) {
+        let score = 0;
+        const opponent = this.getOpponent(player);
+        
+        // Evaluate all edges except corners
+        for (let i = 1; i < 7; i++) {
+            // Top edge
+            if (board[0][i] === player) score += 1;
+            else if (board[0][i] === opponent) score -= 1;
             
-            if (board[7][i] === player) stability += 2;
-            else if (board[7][i] === this.getOpponent(player)) stability -= 2;
+            // Bottom edge
+            if (board[7][i] === player) score += 1;
+            else if (board[7][i] === opponent) score -= 1;
             
-            // Left and right edges
-            if (board[i][0] === player) stability += 2;
-            else if (board[i][0] === this.getOpponent(player)) stability -= 2;
+            // Left edge
+            if (board[i][0] === player) score += 1;
+            else if (board[i][0] === opponent) score -= 1;
             
-            if (board[i][7] === player) stability += 2;
-            else if (board[i][7] === this.getOpponent(player)) stability -= 2;
+            // Right edge
+            if (board[i][7] === player) score += 1;
+            else if (board[i][7] === opponent) score -= 1;
+        }
+        
+        return score;
+    }
+
+    evaluateMobility(board, player) {
+        const myMoves = this.getValidMovesForBoard(board, player).length;
+        const oppMoves = this.getValidMovesForBoard(board, this.getOpponent(player)).length;
+        
+        // Bonus for having more moves than opponent
+        let score = myMoves - oppMoves;
+        
+        // Penalty for moves that give opponent corner access
+        score -= this.countDangerousMoves(board, player) * 2;
+        
+        return score;
+    }
+
+    countDangerousMoves(board, player) {
+        let dangerousCount = 0;
+        const moves = this.getValidMovesForBoard(board, player);
+        const corners = [[0,0], [0,7], [7,0], [7,7]];
+        
+        for (const move of moves) {
+            for (const [cornerRow, cornerCol] of corners) {
+                if (this.isDangerousMove(board, move, cornerRow, cornerCol)) {
+                    dangerousCount++;
+                    break;
+                }
+            }
+        }
+        
+        return dangerousCount;
+    }
+
+    isDangerousMove(board, move, cornerRow, cornerCol) {
+        // Check if move is adjacent to corner
+        const rowDiff = Math.abs(move.row - cornerRow);
+        const colDiff = Math.abs(move.col - cornerCol);
+        
+        if (rowDiff <= 1 && colDiff <= 1) {
+            // Check if corner is empty
+            if (board[cornerRow][cornerCol] === null) {
+                return true;
+            }
+        }
+        
+        return false;
+    }
+
+    evaluateStability(board, player) {
+        let stability = 0;
+        const opponent = this.getOpponent(player);
+        
+        // Check for stable discs (can't be flipped)
+        for (let r = 0; r < 8; r++) {
+            for (let c = 0; c < 8; c++) {
+                if (board[r][c] === player) {
+                    if (this.isStableDisc(board, r, c, player)) {
+                        stability += 1;
+                    }
+                } else if (board[r][c] === opponent) {
+                    if (this.isStableDisc(board, r, c, opponent)) {
+                        stability -= 1;
+                    }
+                }
+            }
         }
         
         return stability;
+    }
+
+    isStableDisc(board, row, col, player) {
+        // A disc is stable if it's connected to a corner or edge
+        // and all adjacent discs in that direction are of the same color
+        const directions = [
+            [-1, -1], [-1, 0], [-1, 1],
+            [0, -1],           [0, 1],
+            [1, -1],  [1, 0],  [1, 1]
+        ];
+        
+        for (const [dx, dy] of directions) {
+            let x = row + dx;
+            let y = col + dy;
+            let isStableInDirection = true;
+            
+            while (x >= 0 && x < 8 && y >= 0 && y < 8) {
+                if (board[x][y] !== player) {
+                    isStableInDirection = false;
+                    break;
+                }
+                x += dx;
+                y += dy;
+            }
+            
+            if (isStableInDirection) return true;
+        }
+        
+        return false;
+    }
+
+    evaluateParity(board, player) {
+        const totalDiscs = board.flat().filter(x => x !== null).length;
+        const myDiscs = board.flat().filter(x => x === player).length;
+        const oppDiscs = board.flat().filter(x => x === this.getOpponent(player)).length;
+        
+        // In endgame, having more discs is better
+        if (totalDiscs > 50) {
+            return myDiscs - oppDiscs;
+        }
+        
+        // In early/mid game, having fewer discs can be advantageous
+        // as it often means better mobility
+        return oppDiscs - myDiscs;
     }
 
     getOpponent(player) {
