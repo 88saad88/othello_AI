@@ -136,6 +136,13 @@ class OthelloGame {
     }
 
     setMainMode(mode) {
+        this.resetGame();
+        this.gameMode = mode;
+        if (mode === 'ia-vs-ia') {
+            this.currentPlayer = 'black';
+            this.updateValidMoves();
+            setTimeout(() => { this.runAIVsAIGame(); }, 500);
+        }
         this.mainMode = mode;
         document.querySelectorAll('.main-mode-btn').forEach(btn => btn.classList.remove('active'));
         document.getElementById(`${mode}-mode-btn`).classList.add('active');
@@ -864,30 +871,18 @@ class OthelloGame {
     }
 
     resetGame() {
-        // En mode online, ne pas réinitialiser le plateau localement, attendre la synchro réseau
-        if (this.mainMode === 'online') {
-            // On peut juste vider l'historique local, mais ne pas toucher au plateau
-            this.moveHistory = [];
-            return;
-        }
+        // Stop any running AI/game loops
+        if (this.aiInterval) clearInterval(this.aiInterval);
+        this.isAIThinking = false;
+        this.isNetworkAIThinking = false;
+        // Reset all state
         this.board = Array(8).fill().map(() => Array(8).fill(null));
         this.currentPlayer = 'black';
         this.moveHistory = [];
+        this.validMoves = new Set();
+        // ... reset UI, scores, etc. ...
         this.initializeBoard();
         this.updateValidMoves();
-        console.log("Jeu réinitialisé - Mode:", this.gameMode);
-        // S'assurer que le joueur humain commence en mode IA
-        if (this.mainMode === 'solo' && this.gameMode.startsWith('ai-')) {
-            this.currentPlayer = 'black';
-            document.getElementById('current-player').textContent = 'Black';
-        }
-        // En solo uniquement, lancer la boucle IA vs IA
-        if (this.mainMode === 'solo' && this.gameMode === 'ia-vs-ia') {
-            this.currentPlayer = 'black';
-            document.getElementById('current-player').textContent = 'Black';
-            this.updateValidMoves();
-            setTimeout(() => { this.runAIVsAIGame(); }, 500);
-        }
     }
 
     playSound(soundName) {
@@ -1614,6 +1609,17 @@ class OthelloGame {
             const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
             const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
             this.networkManager.sendMove(moveStr, playerProtocol);
+            // Wait for the move to be processed and the turn to switch
+            setTimeout(() => {
+                this.isNetworkAIThinking = false;
+                // Check if it's still the AI's turn and continue
+                const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+                if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === localPlayerColor && this.validMoves.size > 0) {
+                    this.makeNetworkAIMove();
+                }
+            }, 800);
+        } else {
+            this.isNetworkAIThinking = false;
         }
     }
 }
