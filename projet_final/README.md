@@ -1,69 +1,86 @@
 # Othello Game
 
-Un jeu d'Othello (Reversi) implémenté en Python avec une interface graphique Pygame, des animations fluides et plusieurs modes de jeu.
+Un jeu d'Othello (Reversi) moderne avec interface web, multijoueur en ligne et IA avancée.
 
 ## 🎮 Fonctionnalités
 
-- Interface graphique moderne avec Pygame
+- Interface web moderne et responsive
 - Plusieurs modes de jeu :
-  - Joueur vs Joueur
-  - Joueur vs IA
-  - IA vs IA
-- 3 niveaux de difficulté pour l'IA
-- Animations de retournement des pions
-- 3 thèmes visuels différents
+  - Solo vs IA (3 niveaux de difficulté)
+  - Multijoueur local
+  - Multijoueur en ligne
+  - IA vs IA (en solo et en ligne)
+- Animations fluides et effets sonores
+- 3 thèmes visuels (clair, sombre, personnalisé)
+- Système d'indices intelligent
+- Annulation de coups
 - Affichage des coups valides
-- Barre de progression du score
-- Reconnaissance vocale pour les commandes (optionnel)
+- Scores en temps réel
 
 ## 🛠️ Installation
 
 1. Clonez le dépôt :
-
-bash
+```bash
 git clone https://github.com/votre-username/othello-game.git
 cd othello-game
+```
 
 2. Créez un environnement virtuel (recommandé) :
-
-bash
+```bash
 python -m venv venv
 
-- Windows
+# Windows
 venv\Scripts\activate
-- Unix/MacOS
+# Unix/MacOS
 source venv/bin/activate
+```
 
 3. Installez les dépendances :
-
-bash
+```bash
 pip install -r requirements.txt
-
+```
 
 ## 🚀 Lancement du jeu
 
-bash
-python main.py
+### Mode Serveur
+```bash
+python app.py --mode server --port 4321
+```
 
+### Mode Client
+```bash
+python app.py --mode client --ip <IP_DU_SERVEUR> --port 4321
+```
 
+### Mode IA vs IA
+```bash
+# Sur le serveur
+python app.py --mode server --port 4321 --ai-vs-ai
+
+# Sur le client
+python app.py --mode client --ip <IP_DU_SERVEUR> --port 4321 --ai-vs-ai
+```
 
 ## 📖 Comment jouer
 
 ### Menu Principal
-- Choisissez la difficulté (Facile, Moyen, Difficile)
-- Sélectionnez le type de joueur pour les pions noirs et blancs
-- Cliquez sur "Play" pour commencer
+- Choisissez le mode de jeu (Solo, En ligne)
+- En mode solo, sélectionnez la difficulté de l'IA
+- En mode en ligne, choisissez d'être serveur (Noir) ou client (Blanc)
 
 ### Pendant le jeu
 - **Jouer un coup** : Cliquez sur une case valide
-- **Voir les coups valides** : Utilisez le bouton "Toggle Moves"
-- **Nouvelle partie** : Cliquez sur "New Game"
-- **Changer de thème** : Utilisez le bouton "Change Theme"
-- **Quitter** : Cliquez sur "Quit" ou fermez la fenêtre
+- **Voir les coups valides** : Utilisez le bouton "Hint"
+- **Nouvelle partie** : Cliquez sur "Restart"
+- **Annuler un coup** : Utilisez le bouton "Undo"
+- **Changer de thème** : Utilisez le bouton "Theme"
+- **Son** : Activez/désactivez avec le bouton "Sound"
 
-### Commandes vocales (optionnel)
-- Dites "play" suivi des coordonnées (ex: "play A1")
-- Les coordonnées vont de A1 à H8
+### Mode en ligne
+- Le serveur (Noir) commence toujours
+- Le client (Blanc) doit initier la partie
+- Les coups sont synchronisés en temps réel
+- Gestion automatique des déconnexions
 
 ## 🎯 Règles du jeu
 
@@ -76,18 +93,11 @@ python main.py
    - Aucun joueur ne peut jouer
    - Un joueur n'a plus de pions
 
-## 🎨 Thèmes disponibles
-
-- **Default** : Thème classique bleu
-- **Dark** : Thème sombre
-- **Wood** : Thème bois naturel
-
-
 ## 🔧 Configuration requise
 
 - Python 3.7+
-- Pygame 2.0.0+
-- Pygame-menu 4.2.0+
+- Flask
+- Flask-SocketIO
 - Autres dépendances listées dans requirements.txt
 
 ## 🤝 Contribution
@@ -110,5 +120,5 @@ Ce projet est sous licence MIT. Voir le fichier `LICENSE` pour plus de détails.
 
 ## 🙏 Remerciements
 
-- Humberto Henrique Campos Pinheiro pour l'inspiration du code original
-- La communauté Pygame pour leurs ressources et support
+- La communauté Flask pour leurs ressources et support
+- Les contributeurs open source pour leurs bibliothèques

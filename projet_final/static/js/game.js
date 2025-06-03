@@ -282,14 +282,17 @@ class OthelloGame {
 
     // Handles clicks on the game board cells
     async handleCellClick(e) {
+        // Vérifier si l'IA est en train de réfléchir
         if (this.isAIThinking) {
             console.log("AI is thinking, please wait.");
             return;
         }
+
         const cell = e.target.closest('.cell');
         if (!cell) return;
         const row = parseInt(cell.dataset.row);
         const col = parseInt(cell.dataset.col);
+
         // Gestion du mode multijoueur
         if (this.mainMode === 'online') {
             if (!this.networkManager || !this.networkManager.isConnected) {
@@ -344,15 +347,20 @@ class OthelloGame {
         }
         // Si pas en mode online, continuer avec la logique solo/PvP local
         if (!this.isValidMove(row, col)) {
-             console.log("Invalid move");
-             return;
-         }
+            console.log("Invalid move");
+            return;
+        }
+
+        // Bloquer le plateau avant d'exécuter le coup
+        this.blockBoard();
+        
         console.log('Avant coup (local solo):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
         await this.executeMoveAndAnimate(row, col);
         this.renderBoard(); // Force update visuel après coup local solo
         
         // Vérifier la fin de partie avant de changer de joueur
         if (this.checkGameOver()) {
+            this.unblockBoard();
             return;
         }
 
@@ -370,6 +378,7 @@ class OthelloGame {
             if (nextPlayerMoves.length === 0) {
                 console.log("Game over: No valid moves for either player.");
                 this.showGameOver();
+                this.unblockBoard();
             } else {
                 console.log(`No valid moves for ${this.currentPlayer}, passing turn to ${nextPlayer}`);
                 this.currentPlayer = nextPlayer;
@@ -383,10 +392,15 @@ class OthelloGame {
         if (this.mainMode === 'solo' && this.gameMode.startsWith('ai-')) {
             // Vérifier si c'est le tour de l'IA (blanc) et qu'elle a des coups valides
             if (this.currentPlayer === 'white' && this.validMoves.size > 0) {
-                this.makeAIMove();
+                await this.makeAIMove();
+            } else {
+                this.unblockBoard();
             }
         } else if (this.mainMode === 'solo' && this.gameMode === 'ia-vs-ia') {
             // Ne rien faire ici, la boucle IA vs IA gère tout
+            this.unblockBoard();
+        } else {
+            this.unblockBoard();
         }
     }
 
@@ -604,6 +618,9 @@ class OthelloGame {
         this.isAIThinking = true;
         this.gameStatusMessageElement.textContent = "AI is thinking...";
         
+        // Bloquer le plateau pendant que l'IA réfléchit
+        this.blockBoard();
+        
         // Réduire le délai pour une réponse plus rapide
         await new Promise(resolve => setTimeout(resolve, 400));
 
@@ -630,6 +647,7 @@ class OthelloGame {
             
             // Vérifier la fin de partie après le coup de l'IA
             if (this.checkGameOver()) {
+                this.unblockBoard();
                 return;
             }
 
@@ -651,9 +669,13 @@ class OthelloGame {
                     this.updateValidMoves();
                     // Lancer un nouveau coup de l'IA si nécessaire
                     if (this.validMoves.size > 0) {
-                        this.makeAIMove();
+                        await this.makeAIMove();
+                    } else {
+                        this.unblockBoard();
                     }
                 }
+            } else {
+                this.unblockBoard();
             }
         } else {
             this.gameStatusMessageElement.textContent = "AI has no valid moves";
@@ -665,6 +687,7 @@ class OthelloGame {
                 console.log("Game over: No valid moves for either player.");
                 this.showGameOver();
             }
+            this.unblockBoard();
         }
     }
 
@@ -1777,6 +1800,36 @@ class OthelloGame {
             clearTimeout(this.opponentMonitoringTimer);
             this.opponentMonitoringTimer = null;
         }
+    }
+
+    // Nouvelle méthode pour bloquer le plateau
+    blockBoard() {
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) {
+            boardElement.style.pointerEvents = 'none';
+            boardElement.style.opacity = '0.7';
+        }
+        // Désactiver également les boutons de contrôle
+        const controlButtons = document.querySelectorAll('.control-btn');
+        controlButtons.forEach(btn => {
+            btn.disabled = true;
+            btn.style.opacity = '0.5';
+        });
+    }
+
+    // Nouvelle méthode pour débloquer le plateau
+    unblockBoard() {
+        const boardElement = document.getElementById('game-board');
+        if (boardElement) {
+            boardElement.style.pointerEvents = 'auto';
+            boardElement.style.opacity = '1';
+        }
+        // Réactiver les boutons de contrôle
+        const controlButtons = document.querySelectorAll('.control-btn');
+        controlButtons.forEach(btn => {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+        });
     }
 }
 

@@ -4,6 +4,7 @@ import json
 from audio import obtenir_coordonnees
 import numpy as np
 import time
+import argparse
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 app.config['SECRET_KEY'] = 'secret!'
@@ -535,6 +536,15 @@ def ia_move():
         print(f"Error in AI move: {str(e)}")
         return jsonify({'error': str(e)}), 500
 
+@app.route('/get_server_config')
+def get_server_config():
+    return jsonify({
+        'server_ip': app.config.get('SERVER_IP'),
+        'is_server': app.config.get('IS_SERVER'),
+        'ai_vs_ai': app.config.get('AI_VS_AI'),
+        'force_server_ip': app.config.get('FORCE_SERVER_IP')
+    })
+
 def initial_board():
     board = [[None for _ in range(8)] for _ in range(8)]
     board[3][3] = 'white'
@@ -585,5 +595,31 @@ def get_flips(board, row, col, color):
             y += dy
     return flips
 
+def main():
+    parser = argparse.ArgumentParser(description='Othello Game Server/Client')
+    parser.add_argument('--mode', choices=['server', 'client'], help='Run as server or client')
+    parser.add_argument('--ip', help='Server IP address (required for client mode)')
+    parser.add_argument('--port', type=int, default=4321, help='Port number (default: 4321)')
+    parser.add_argument('--ai-vs-ai', action='store_true', help='Enable AI vs AI mode')
+    
+    args = parser.parse_args()
+    
+    if args.mode == 'client' and not args.ip:
+        parser.error("Client mode requires --ip argument")
+    
+    # Configuration globale pour le mode réseau
+    app.config['SERVER_IP'] = args.ip if args.mode == 'client' else None
+    app.config['IS_SERVER'] = args.mode == 'server'
+    app.config['AI_VS_AI'] = args.ai_vs_ai
+    
+    # Si on est en mode client, on force la connexion au serveur spécifié
+    if args.mode == 'client':
+        app.config['FORCE_SERVER_IP'] = args.ip
+    
+    # Lancer l'application
+    app.run(host='0.0.0.0' if args.mode == 'server' else '127.0.0.1', 
+            port=args.port, 
+            debug=False)
+
 if __name__ == '__main__':
-    socketio.run(app, debug=True, port=4321, host='0.0.0.0')
+    main()
