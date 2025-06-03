@@ -157,7 +157,7 @@ h1 {
 .coordinates.numbers {
     flex-direction: column;
     justify-content: space-between;
-    height: calc(100% - 655px);
+    /*height: calc(100% - 655px);*/
     position: absolute;
     top: 340px;
     gap: 40px;
