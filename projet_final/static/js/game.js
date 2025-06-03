@@ -19,9 +19,10 @@ class OthelloGame {
         this.hasReceivedFirstMove = false;
         this.isNetworkAIThinking = false;
         this.networkAITimeoutTimer = null; // New timeout timer for network AI
-        this.maxNetworkAITimeout = 15000; // 15 seconds timeout
+        this.maxNetworkAITimeout = 60000; // 60 seconds timeout (cohérent avec le serveur Python)
         this.lastMoveTimestamp = null; // Track last move time
         this.opponentMonitoringTimer = null; // Timer to monitor if opponent can play
+        this.gameEnded = false; // Nouvelle propriété pour tracker si la partie est terminée
         
         // Get references to status elements
         this.playerRoleElement = document.getElementById('player-role');
@@ -908,6 +909,7 @@ class OthelloGame {
         this.clearNetworkAITimeout();
         this.clearOpponentMonitoring();
         this.lastMoveTimestamp = null;
+        this.gameEnded = false; // Réinitialiser le flag de fin de partie
         
         // Reset all state
         this.board = Array(8).fill().map(() => Array(8).fill(null));
@@ -1469,6 +1471,14 @@ class OthelloGame {
     onGameEnded(winner) {
         console.log('[Network Callback] onGameEnded - Final game state processing', winner);
         
+        // Marquer la partie comme terminée
+        this.gameEnded = true;
+        
+        // Nettoyer tous les timers et états liés à l'IA
+        this.clearNetworkAITimeout();
+        this.clearOpponentMonitoring();
+        this.isNetworkAIThinking = false;
+        
         // Force a final board and score update to ensure we have the latest state
         this.renderBoard();
         this.updateScores();
@@ -1567,6 +1577,15 @@ class OthelloGame {
 
     onGameAborted() {
         console.log('[Network Callback] onGameAborted');
+        
+        // Marquer la partie comme terminée
+        this.gameEnded = true;
+        
+        // Nettoyer tous les timers et états liés à l'IA
+        this.clearNetworkAITimeout();
+        this.clearOpponentMonitoring();
+        this.isNetworkAIThinking = false;
+        
         this.networkManager.log('Game aborted (-7)', 'warning');
         this.gameStatusMessageElement.textContent = "Game aborted by opponent.";
         this.resetGame();
@@ -1655,6 +1674,12 @@ class OthelloGame {
     }
 
     async makeNetworkAIMoveWithTimeout() {
+        // Ne pas jouer si la partie est terminée
+        if (this.gameEnded) {
+            console.log('[makeNetworkAIMoveWithTimeout] Game has ended, aborting AI move');
+            return;
+        }
+        
         // Clear any existing timeout first
         this.clearNetworkAITimeout();
         
@@ -1667,6 +1692,14 @@ class OthelloGame {
         
         // Set up timeout to prevent getting stuck
         this.networkAITimeoutTimer = setTimeout(() => {
+            // Ne pas relancer si la partie est terminée
+            if (this.gameEnded) {
+                console.log('[TIMEOUT] Game has ended, not retrying AI move');
+                this.isNetworkAIThinking = false;
+                this.networkAITimeoutTimer = null;
+                return;
+            }
+            
             console.warn('[TIMEOUT] Network AI move timed out. Resetting state.');
             this.isNetworkAIThinking = false;
             this.networkAITimeoutTimer = null;
@@ -1685,6 +1718,12 @@ class OthelloGame {
     }
 
     async makeNetworkAIMove() {
+        // Ne pas jouer si la partie est terminée
+        if (this.gameEnded) {
+            console.log('[makeNetworkAIMove] Game has ended, aborting AI move');
+            return;
+        }
+        
         if (this.gameMode !== 'ia-vs-ia' || !this.networkManager.isConnected) {
             console.log('[makeNetworkAIMove] Not in IA vs IA mode or not connected.');
             return;

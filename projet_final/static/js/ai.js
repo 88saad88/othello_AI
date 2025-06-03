@@ -79,17 +79,84 @@ class EnhancedAI {
         this.game = game;
         // Strategic weights for different game phases
         this.weights = {
-            corner: 100,    // Highest priority
-            edge: 20,       // Second priority
-            mobility: 10,   // Important for flexibility
-            stability: 15,  // Important for maintaining position
-            parity: 5       // Least priority but still important
+            corner: 80,    // Reduced from 100
+            edge: 15,      // Reduced from 20
+            mobility: 8,   // Reduced from 10
+            stability: 10, // Reduced from 15
+            parity: 3      // Reduced from 5
         };
+        // Add known openings
+        this.openings = {
+            'initial': [{row: 2, col: 3}, {row: 3, col: 2}, {row: 5, col: 4}, {row: 4, col: 5}],
+            'corner_attack': [
+                {row: 0, col: 2}, {row: 2, col: 0}, {row: 5, col: 0}, {row: 7, col: 2},
+                {row: 0, col: 5}, {row: 2, col: 7}, {row: 5, col: 7}, {row: 7, col: 5}
+            ],
+            'edge_control': [
+                {row: 0, col: 3}, {row: 0, col: 4}, {row: 3, col: 0}, {row: 4, col: 0},
+                {row: 3, col: 7}, {row: 4, col: 7}, {row: 7, col: 3}, {row: 7, col: 4}
+            ]
+        };
+    }
+
+    isOpening(board) {
+        const pieceCount = board.flat().filter(x => x !== null).length;
+        return pieceCount <= 10;
+    }
+
+    getOpeningMove(board, color) {
+        const moves = this.getValidMovesForBoard(board, color);
+        if (!moves.length) return null;
+
+        // Prioritize corners
+        for (const move of moves) {
+            if (this.isCorner(move)) return move;
+        }
+
+        // Then corner attacks
+        for (const move of moves) {
+            if (this.openings.corner_attack.some(opening => 
+                opening.row === move.row && opening.col === move.col)) {
+                return move;
+            }
+        }
+
+        // Then edge control
+        for (const move of moves) {
+            if (this.openings.edge_control.some(opening => 
+                opening.row === move.row && opening.col === move.col)) {
+                return move;
+            }
+        }
+
+        // Finally standard openings
+        for (const move of moves) {
+            if (this.openings.initial.some(opening => 
+                opening.row === move.row && opening.col === move.col)) {
+                return move;
+            }
+        }
+
+        return moves[0];
+    }
+
+    isCorner(move) {
+        return (move.row === 0 || move.row === 7) && (move.col === 0 || move.col === 7);
+    }
+
+    isEdge(move) {
+        return move.row === 0 || move.row === 7 || move.col === 0 || move.col === 7;
     }
 
     getMove() {
         const tt = new TranspositionTable();
         const zobrist = new Zobrist();
+
+        // Check if we're in opening phase
+        if (this.isOpening(this.game.board)) {
+            const move = this.getOpeningMove(this.game.board, this.game.currentPlayer);
+            if (move) return move;
+        }
 
         const moves = Array.from(this.game.validMoves).map(move => {
             const [row, col] = move.split(',').map(Number);
@@ -101,12 +168,11 @@ class EnhancedAI {
         // Adaptive depth based on game state
         const pieceCount = this.game.board.flat().filter(x => x !== null).length;
         const mobility = moves.length;
-        let maxDepth = 6;
+        let maxDepth = 4; // Reduced from 6
         
         // Increase depth in endgame or when few moves available
-        if (pieceCount > 50) maxDepth = 8;
-        else if (mobility <= 5) maxDepth = 7;
-        else if (pieceCount < 20) maxDepth = 5;
+        if (pieceCount > 50) maxDepth = 6; // Reduced from 8
+        else if (mobility <= 5) maxDepth = 5; // Reduced from 7
 
         // Sort moves by evaluation for better alpha-beta pruning
         const sortedMoves = this.sortMoves(moves, this.game.board, this.game.currentPlayer);
@@ -168,7 +234,6 @@ class EnhancedAI {
         return newBoard;
     }
 
-    // Add move ordering for better alpha-beta pruning
     sortMoves(moves, board, player) {
         return moves.map(move => {
             const score = this.quickEvaluateMove(move, board, player);
@@ -180,19 +245,18 @@ class EnhancedAI {
         let score = 0;
         const { row, col } = move;
         
-        // Corner bonus
-        if ((row === 0 || row === 7) && (col === 0 || col === 7)) {
+        // Corner bonus (100 points)
+        if (this.isCorner(move)) {
             score += 100;
         }
-        
-        // Edge bonus
-        else if (row === 0 || row === 7 || col === 0 || col === 7) {
-            score += 10;
+        // Edge bonus (20 points)
+        else if (this.isEdge(move)) {
+            score += 20;
         }
         
-        // Mobility bonus
+        // Mobility bonus (number of flips)
         const piecesToFlip = this.getPiecesToFlipForBoard(board, row, col, player);
-        score += piecesToFlip.length * 2;
+        score += piecesToFlip.length;
         
         return score;
     }
@@ -448,28 +512,28 @@ class EnhancedAI {
     }
 
     getDynamicWeights(board) {
-        // Opening game weights (favor corners, avoid bad squares)
+        // Opening game weights (simplified)
         const opening = [
-            [100, -20, 10, 5, 5, 10, -20, 100],
-            [-20, -50, -2, -2, -2, -2, -50, -20],
-            [10, -2, -1, -1, -1, -1, -2, 10],
-            [5, -2, -1, -1, -1, -1, -2, 5],
-            [5, -2, -1, -1, -1, -1, -2, 5],
-            [10, -2, -1, -1, -1, -1, -2, 10],
-            [-20, -50, -2, -2, -2, -2, -50, -20],
-            [100, -20, 10, 5, 5, 10, -20, 100]
+            [80, -15, 8, 4, 4, 8, -15, 80],
+            [-15, -40, -2, -2, -2, -2, -40, -15],
+            [8, -2, 1, 1, 1, 1, -2, 8],
+            [4, -2, 1, 1, 1, 1, -2, 4],
+            [4, -2, 1, 1, 1, 1, -2, 4],
+            [8, -2, 1, 1, 1, 1, -2, 8],
+            [-15, -40, -2, -2, -2, -2, -40, -15],
+            [80, -15, 8, 4, 4, 8, -15, 80]
         ];
 
-        // Endgame weights (maximize piece count)
+        // Endgame weights (simplified)
         const endgame = [
-            [120, -30, 12, 6, 6, 12, -30, 120],
-            [-30, -60, -4, -4, -4, -4, -60, -30],
-            [12, -4, 2, 2, 2, 2, -4, 12],
-            [6, -4, 2, 3, 3, 2, -4, 6],
-            [6, -4, 2, 3, 3, 2, -4, 6],
-            [12, -4, 2, 2, 2, 2, -4, 12],
-            [-30, -60, -4, -4, -4, -4, -60, -30],
-            [120, -30, 12, 6, 6, 12, -30, 120]
+            [100, -20, 10, 5, 5, 10, -20, 100],
+            [-20, -50, -3, -3, -3, -3, -50, -20],
+            [10, -3, 2, 2, 2, 2, -3, 10],
+            [5, -3, 2, 2, 2, 2, -3, 5],
+            [5, -3, 2, 2, 2, 2, -3, 5],
+            [10, -3, 2, 2, 2, 2, -3, 10],
+            [-20, -50, -3, -3, -3, -3, -50, -20],
+            [100, -20, 10, 5, 5, 10, -20, 100]
         ];
 
         // Interpolate between opening and endgame based on piece count
