@@ -809,6 +809,251 @@ def run_console_client(server_ip, server_port):
     client = ConsoleClient(server_ip, server_port)
     client.run()
 
+class AIConsoleClient:
+    """Client IA pour le mode console"""
+    def __init__(self, server_ip, server_port):
+        self.server_ip = server_ip
+        self.server_port = server_port
+        self.sio = client_socketio.Client()
+        self.role = None
+        self.board = None
+        self.current_player = None
+        self.my_turn = False
+        self.game_active = False
+        
+        # Gestionnaires d'événements
+        self.setup_handlers()
+    
+    def setup_handlers(self):
+        @self.sio.event
+        def connect():
+            print(f"[IA] Connectée au serveur {self.server_ip}:{self.server_port}")
+        
+        @self.sio.event
+        def disconnect():
+            print("[IA] Déconnectée du serveur")
+            self.game_active = False
+        
+        @self.sio.event
+        def role_assigned(data):
+            self.role = data['role']
+            role_name = "Noir (P1)" if self.role == 'P1' else "Blanc (P2)"
+            print(f"[IA] Rôle assigné : {role_name}")
+            
+        @self.sio.event
+        def game_ready(data):
+            print(f"[IA] {data['message']}")
+            if self.role == 'P2':
+                print("[IA] Initialisation de la partie...")
+                # L'IA P2 initie automatiquement
+                self.sio.emit('message', '0')
+                
+        @self.sio.event
+        def message(raw_message):
+            self.handle_game_message(raw_message)
+    
+    def handle_game_message(self, raw_message):
+        """Gère les messages du protocole de jeu"""
+        print(f"[IA PROTOCOLE] Reçu: {raw_message}")
+        
+        parts = raw_message.split('|')
+        try:
+            code = int(parts[0])
+            args = parts[1:] if len(parts) > 1 else []
+        except:
+            print("[IA ERREUR] Message invalide reçu")
+            return
+            
+        if code == 0:  # Game initiated
+            print("[IA] Partie initiée ! IA Noir commence")
+            self.game_active = True
+            self.my_turn = True
+            self.current_player = 'black'
+            self.board = initial_board()
+            self.print_board()
+            # L'IA joue immédiatement
+            self.make_ai_move()
+            
+        elif code == 1:  # Move received
+            if len(args) >= 3:
+                move = args[0]
+                player = args[1]
+                board_json = args[2]
+                
+                try:
+                    self.board = json.loads(board_json)
+                    player_name = "Noir" if player == 'B' else "Blanc"
+                    print(f"[IA] {player_name} a joué : {move}")
+                    self.print_board()
+                    
+                    # C'est maintenant notre tour
+                    self.my_turn = True
+                    self.current_player = 'white' if player == 'B' else 'black'
+                    
+                    # Envoyer OK
+                    self.sio.emit('message', '-1')
+                    
+                    # L'IA joue après un délai
+                    threading.Timer(1.0, self.make_ai_move).start()
+                    
+                except:
+                    print("[IA ERREUR] Impossible de décoder le plateau")
+                    
+        elif code == 2:  # Game end
+            if len(args) >= 1:
+                winner = args[0]
+                if winner == 'B':
+                    print("[IA] Fin de partie - Les noirs ont gagné !")
+                elif winner == 'W':
+                    print("[IA] Fin de partie - Les blancs ont gagné !")
+                else:
+                    print("[IA] Fin de partie - Match nul !")
+                    
+                self.game_active = False
+                self.my_turn = False
+                
+                # Envoyer OK
+                self.sio.emit('message', '-1')
+                
+        elif code == 3:  # Opponent resigned
+            print("[IA] L'adversaire a abandonné - IA a gagné !")
+            self.game_active = False
+            self.my_turn = False
+            self.sio.emit('message', '-1')
+            
+        elif code == -1:  # OK acknowledgment
+            pass  # L'IA n'affiche pas les acquittements
+            
+        elif code == -3:  # Illegal move
+            print("[IA ERREUR] Coup illégal ! Tentative d'un autre coup...")
+            self.make_ai_move()
+            
+        else:
+            print(f"[IA PROTOCOLE] Code non géré : {code}")
+    
+    def print_board(self):
+        """Affiche le plateau de jeu"""
+        if not self.board:
+            return
+            
+        print("\n   A B C D E F G H")
+        for i, row in enumerate(self.board):
+            line = f"{i+1}  "
+            for cell in row:
+                if cell == 'black':
+                    line += "● "
+                elif cell == 'white':
+                    line += "○ "
+                else:
+                    line += ". "
+            print(line)
+        print()
+        
+        # Compter les pions
+        black_count = sum(row.count('black') for row in self.board)
+        white_count = sum(row.count('white') for row in self.board)
+        print(f"Score - Noir: {black_count}, Blanc: {white_count}")
+    
+    def make_ai_move(self):
+        """L'IA fait un coup"""
+        if not self.my_turn or not self.game_active:
+            return
+            
+        my_color = 'black' if self.role == 'P1' else 'white'
+        my_color_protocol = 'B' if self.role == 'P1' else 'W'
+        
+        print(f"[IA] Réflexion en cours ({my_color})...")
+        
+        # Trouver les coups valides
+        valid_moves = []
+        for row in range(8):
+            for col in range(8):
+                if is_valid_move(self.board, row, col, my_color):
+                    move_notation = chr(65 + col) + str(row + 1)
+                    valid_moves.append(move_notation)
+        
+        if valid_moves:
+            # L'IA choisit un coup aléatoire (simple)
+            import random
+            chosen_move = random.choice(valid_moves)
+            print(f"[IA] Coup choisi : {chosen_move}")
+            self.sio.emit('message', f'1|{chosen_move}|{my_color_protocol}')
+        else:
+            # Pas de coup possible, passer
+            print(f"[IA] Aucun coup possible, passage du tour")
+            self.sio.emit('message', f'1|NONE|{my_color_protocol}')
+        
+        self.my_turn = False
+    
+    def connect_to_server(self):
+        """Se connecter au serveur"""
+        try:
+            url = f"http://{self.server_ip}:{self.server_port}"
+            print(f"[IA] Tentative de connexion à {url}...")
+            self.sio.connect(url)
+            return True
+        except Exception as e:
+            print(f"[IA ERREUR] Impossible de se connecter : {e}")
+            return False
+    
+    def run(self):
+        """Boucle principale de l'IA"""
+        if not self.connect_to_server():
+            return
+            
+        print("\n=== IA CONSOLE OTHELLO ===")
+        print("L'IA joue automatiquement...")
+        
+        try:
+            # Garder l'IA en vie
+            while self.sio.connected:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("\n[IA] Arrêt de l'IA...")
+        
+        self.sio.disconnect()
+
+class AIServerConsole:
+    """Serveur avec IA intégrée"""
+    def __init__(self, port):
+        self.port = port
+        self.server_thread = None
+        self.ai_client = None
+        
+    def start_server(self):
+        """Lance le serveur dans un thread séparé"""
+        def run_server():
+            socketio.run(app, host='0.0.0.0', port=self.port, debug=False)
+        
+        self.server_thread = threading.Thread(target=run_server, daemon=True)
+        self.server_thread.start()
+        
+        # Attendre que le serveur soit prêt
+        time.sleep(2)
+    
+    def start_ai_client(self):
+        """Lance l'IA cliente qui se connecte au serveur local"""
+        self.ai_client = AIConsoleClient('127.0.0.1', self.port)
+        self.ai_client.run()
+    
+    def run(self):
+        """Lance le serveur avec IA"""
+        print("[SERVER AI] Démarrage du serveur...")
+        self.start_server()
+        
+        print("[SERVER AI] Serveur démarré, lancement de l'IA Noir...")
+        self.start_ai_client()
+
+def run_ai_client_console(server_ip, server_port):
+    """Lance le client IA console"""
+    client = AIConsoleClient(server_ip, server_port)
+    client.run()
+
+def run_ai_server_console(port):
+    """Lance le serveur avec IA intégrée"""
+    server = AIServerConsole(port)
+    server.run()
+
 def main():
     parser = argparse.ArgumentParser(description='Othello Game Server/Client')
     parser.add_argument('--mode', choices=['server', 'client'], help='Run as server or client')
@@ -832,20 +1077,36 @@ def main():
     # Mode console sans interface web
     if args.no_web:
         if args.mode == 'server':
-            print(f"[SERVER CONSOLE] Mode serveur console sur port {args.port}")
-            print(f"[SERVER CONSOLE] Attente des connexions clients...")
-            print(f"[SERVER CONSOLE] Les clients peuvent se connecter sur votre IP")
-            
-            # Serveur SocketIO pur sans Flask web
-            socketio.run(app, host='0.0.0.0', port=args.port, debug=False)
+            if args.ai_vs_ai:
+                print(f"[SERVER AI] Mode serveur IA vs IA sur port {args.port}")
+                print(f"[SERVER AI] Le serveur joue en tant que Noir (P1)")
+                print(f"[SERVER AI] Attente d'un client IA (Blanc)...")
+                
+                # Lancer le serveur avec IA intégrée
+                run_ai_server_console(args.port)
+            else:
+                print(f"[SERVER CONSOLE] Mode serveur console sur port {args.port}")
+                print(f"[SERVER CONSOLE] Attente des connexions clients...")
+                print(f"[SERVER CONSOLE] Les clients peuvent se connecter sur votre IP")
+                
+                # Serveur SocketIO pur sans Flask web
+                socketio.run(app, host='0.0.0.0', port=args.port, debug=False)
             
         elif args.mode == 'client':
-            print(f"[CLIENT CONSOLE] Mode client console")
-            print(f"[CLIENT CONSOLE] Connexion au serveur {args.ip}:{args.port}")
-            print(f"[CLIENT CONSOLE] Interface console interactive")
-            
-            # Lancer le client console
-            run_console_client(args.ip, args.port)
+            if args.ai_vs_ai:
+                print(f"[CLIENT AI] Mode client IA")
+                print(f"[CLIENT AI] Connexion au serveur {args.ip}:{args.port}")
+                print(f"[CLIENT AI] IA joue en tant que Blanc (P2)")
+                
+                # Lancer le client IA
+                run_ai_client_console(args.ip, args.port)
+            else:
+                print(f"[CLIENT CONSOLE] Mode client console")
+                print(f"[CLIENT CONSOLE] Connexion au serveur {args.ip}:{args.port}")
+                print(f"[CLIENT CONSOLE] Interface console interactive")
+                
+                # Lancer le client console
+                run_console_client(args.ip, args.port)
         else:
             parser.error("--no-web requires --mode server or --mode client")
         return
