@@ -522,6 +522,7 @@ def ia_move():
 def get_server_config():
     return jsonify({
         'server_ip': app.config.get('SERVER_IP'),
+        'server_port': app.config.get('GAME_SERVER_PORT', 4321),
         'is_server': app.config.get('IS_SERVER'),
         'ai_vs_ai': app.config.get('AI_VS_AI'),
         'force_server_ip': app.config.get('FORCE_SERVER_IP')
@@ -582,6 +583,7 @@ def main():
     parser.add_argument('--mode', choices=['server', 'client'], help='Run as server or client')
     parser.add_argument('--ip', help='Server IP address (required for client mode)')
     parser.add_argument('--port', type=int, default=4321, help='Port number (default: 4321)')
+    parser.add_argument('--client-port', type=int, help='Port for client web interface (default: server-port + 1)')
     parser.add_argument('--ai-vs-ai', action='store_true', help='Enable AI vs AI mode')
     
     args = parser.parse_args()
@@ -593,15 +595,47 @@ def main():
     app.config['SERVER_IP'] = args.ip if args.mode == 'client' else None
     app.config['IS_SERVER'] = args.mode == 'server'
     app.config['AI_VS_AI'] = args.ai_vs_ai
+    app.config['GAME_SERVER_PORT'] = args.port
     
     # Si on est en mode client, on force la connexion au serveur spécifié
     if args.mode == 'client':
         app.config['FORCE_SERVER_IP'] = args.ip
-    
-    # Lancer l'application
-    app.run(host='0.0.0.0' if args.mode == 'server' else '127.0.0.1', 
-            port=args.port, 
-            debug=False)
+        
+        # Port pour l'interface web du client (différent du serveur de jeu)
+        client_web_port = args.client_port if args.client_port else (args.port + 1)
+        
+        print(f"[CLIENT] Mode client activé")
+        print(f"[CLIENT] Interface web locale sur http://localhost:{client_web_port}")
+        print(f"[CLIENT] Connexion au serveur de jeu sur {args.ip}:{args.port}")
+        print(f"[CLIENT] Accédez à http://localhost:{client_web_port} pour jouer")
+        
+        # En mode client : serveur web minimal sans logique de jeu SocketIO
+        # On crée une app Flask simple sans les gestionnaires SocketIO
+        client_app = Flask(__name__, template_folder='templates', static_folder='static')
+        client_app.config.update(app.config)
+        
+        @client_app.route('/')
+        def client_index():
+            return render_template('index.html')
+        
+        @client_app.route('/get_server_config')
+        def client_get_server_config():
+            return jsonify({
+                'server_ip': client_app.config.get('SERVER_IP'),
+                'server_port': client_app.config.get('GAME_SERVER_PORT'),
+                'is_server': False,
+                'ai_vs_ai': client_app.config.get('AI_VS_AI'),
+                'force_server_ip': client_app.config.get('FORCE_SERVER_IP')
+            })
+        
+        client_app.run(host='127.0.0.1', port=client_web_port, debug=False)
+    else:
+        print(f"[SERVER] Mode serveur activé sur 0.0.0.0:{args.port}")
+        print(f"[SERVER] Serveur de jeu et interface web disponibles")
+        print(f"[SERVER] Les clients peuvent se connecter via votre IP réseau")
+        
+        # En mode serveur : serveur complet avec SocketIO
+        socketio.run(app, host='0.0.0.0', port=args.port, debug=False)
 
 if __name__ == '__main__':
     main()

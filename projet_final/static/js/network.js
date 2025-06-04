@@ -58,68 +58,90 @@ class NetworkManager {
                 this.role = 'P2'; // Client = P2 = White = joue en second
             }
 
-            const serverUrl = 'http://localhost:4321';
-            this.socket = io(serverUrl);
+            // Récupérer la configuration du serveur
+            fetch('/get_server_config')
+                .then(response => response.json())
+                .then(config => {
+                    let serverUrl;
+                    
+                    if (config.is_server) {
+                        // Si on est le serveur, se connecter à localhost
+                        serverUrl = `http://localhost:${window.location.port}`;
+                        this.log(`[SERVER MODE] Connecting to local game server: ${serverUrl}`, 'info');
+                    } else {
+                        // Si on est client, se connecter au serveur distant
+                        const serverIP = config.server_ip || config.force_server_ip;
+                        const serverPort = config.server_port || 4321; // Port du serveur de jeu
+                        serverUrl = `http://${serverIP}:${serverPort}`;
+                        this.log(`[CLIENT MODE] Connecting to remote game server: ${serverUrl}`, 'info');
+                    }
+                    
+                    this.socket = io(serverUrl);
 
-            this.socket.on('connect', () => {
-                this.log(`Connected to server as ${isServer ? 'server' : 'client'} with role ${this.role}`, 'success');
-                this.isConnected = true;
-                
-                // Notifier le changement de statut serveur
-                if (this.onServerStatusChanged) {
-                    this.onServerStatusChanged(isServer);
-                }
-                
-                // Notifier l'attribution du rôle
-                if (this.onRoleAssigned) {
-                    this.onRoleAssigned(this.role);
-                }
-                
-                // Envoyer la préférence de rôle au serveur
-                this.socket.emit('role_preference', { 
-                    isServer: this.isServer,
-                    role: this.role 
+                    this.socket.on('connect', () => {
+                        this.log(`Connected to server as ${isServer ? 'server' : 'client'} with role ${this.role}`, 'success');
+                        this.isConnected = true;
+                        
+                        // Notifier le changement de statut serveur
+                        if (this.onServerStatusChanged) {
+                            this.onServerStatusChanged(isServer);
+                        }
+                        
+                        // Notifier l'attribution du rôle
+                        if (this.onRoleAssigned) {
+                            this.onRoleAssigned(this.role);
+                        }
+                        
+                        // Envoyer la préférence de rôle au serveur
+                        this.socket.emit('role_preference', { 
+                            isServer: this.isServer,
+                            role: this.role 
+                        });
+                        
+                        resolve();
+                    });
+
+                    this.socket.on('message', (rawMessage) => {
+                        this.log(`Received: ${rawMessage}`, 'received');
+                        const parsed = this.parseMessage(rawMessage);
+                        if (!parsed) {
+                            this.log('Failed to parse message', 'error');
+                            return;
+                        }
+
+                        const { code, args } = parsed;
+                        this.handleIncomingMessage(code, args);
+                    });
+
+                    // Ajouter un handler pour l'attribution de rôle par le serveur
+                    this.socket.on('role_assigned', (data) => {
+                        this.log(`Server assigned role: ${data.role}`, 'info');
+                        if (data.role !== this.role) {
+                            this.log(`Role mismatch! Expected ${this.role}, got ${data.role}`, 'error');
+                            alert(`Role mismatch! Expected ${this.role}, got ${data.role}. Please refresh and reconnect.`);
+                        }
+                        this.role = data.role;
+                        if (this.onRoleAssigned) {
+                            this.onRoleAssigned(this.role);
+                        }
+                    });
+
+                    this.socket.on('disconnect', () => {
+                        this.log('Disconnected from server', 'warning');
+                        this.isConnected = false;
+                        this.role = null;
+                    });
+
+                    this.socket.on('connect_error', (error) => {
+                        this.log(`Connection Error: ${error.message}`, 'error');
+                        if (this.onError) this.onError(`Connection Error: ${error.message}`);
+                        reject(error);
+                    });
+                })
+                .catch(error => {
+                    this.log(`Failed to get server config: ${error.message}`, 'error');
+                    reject(error);
                 });
-                
-                resolve();
-            });
-
-            this.socket.on('message', (rawMessage) => {
-                this.log(`Received: ${rawMessage}`, 'received');
-                const parsed = this.parseMessage(rawMessage);
-                if (!parsed) {
-                    this.log('Failed to parse message', 'error');
-                    return;
-                }
-
-                const { code, args } = parsed;
-                this.handleIncomingMessage(code, args);
-            });
-
-            // Ajouter un handler pour l'attribution de rôle par le serveur
-            this.socket.on('role_assigned', (data) => {
-                this.log(`Server assigned role: ${data.role}`, 'info');
-                if (data.role !== this.role) {
-                    this.log(`Role mismatch! Expected ${this.role}, got ${data.role}`, 'error');
-                    alert(`Role mismatch! Expected ${this.role}, got ${data.role}. Please refresh and reconnect.`);
-                }
-                this.role = data.role;
-                if (this.onRoleAssigned) {
-                    this.onRoleAssigned(this.role);
-                }
-            });
-
-            this.socket.on('disconnect', () => {
-                this.log('Disconnected from server', 'warning');
-                this.isConnected = false;
-                this.role = null;
-            });
-
-            this.socket.on('connect_error', (error) => {
-                this.log(`Connection Error: ${error.message}`, 'error');
-                if (this.onError) this.onError(`Connection Error: ${error.message}`);
-                reject(error);
-            });
         });
     }
 
