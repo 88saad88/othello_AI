@@ -1870,6 +1870,530 @@ def run_raw_socket_client(server_ip, server_port):
     client = RawSocketClient(server_ip, server_port)
     client.run_interactive()
 
+class RawSocketAIClient:
+    """Client IA utilisant des sockets TCP bruts"""
+    def __init__(self, server_ip, server_port):
+        self.server_ip = server_ip
+        self.server_port = server_port
+        self.socket = None
+        self.connected = False
+        self.role = None
+        self.board = None
+        self.current_player = None
+        self.my_turn = False
+        self.game_active = False
+        
+        # Initialize the Enhanced AI
+        self.ai = EnhancedAI()
+        
+    def connect_to_server(self):
+        """Se connecte au serveur TCP"""
+        try:
+            self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.socket.connect((self.server_ip, self.server_port))
+            self.connected = True
+            print(f"[RAW IA] Connecté à {self.server_ip}:{self.server_port}")
+            return True
+        except Exception as e:
+            print(f"[RAW IA ERROR] Connexion échouée : {e}")
+            return False
+    
+    def send_message(self, message):
+        """Envoie un message au serveur"""
+        if self.connected:
+            try:
+                self.socket.send((message + '\n').encode('utf-8'))
+                print(f"[RAW IA] Envoyé : {message}")
+            except Exception as e:
+                print(f"[RAW IA ERROR] Envoi échoué : {e}")
+                self.connected = False
+    
+    def receive_message(self):
+        """Reçoit un message du serveur"""
+        if self.connected:
+            try:
+                data = self.socket.recv(1024).decode('utf-8').strip()
+                if data:
+                    print(f"[RAW IA] Reçu : {data}")
+                    return data
+            except Exception as e:
+                print(f"[RAW IA ERROR] Réception échouée : {e}")
+                self.connected = False
+        return None
+    
+    def handle_message(self, message):
+        """Traite un message reçu"""
+        parts = message.split('|')
+        try:
+            code = int(parts[0])
+            args = parts[1:] if len(parts) > 1 else []
+        except:
+            print("[RAW IA ERROR] Message invalide reçu")
+            return
+            
+        print(f"[RAW IA DEBUG] Message reçu - Code: {code}, Args: {args}, Nombre d'args: {len(args)}")
+            
+        if code == 0:  # Game initiated
+            print("[RAW IA] Partie initiée ! IA commence")
+            self.game_active = True
+            self.my_turn = True
+            self.current_player = 'black'
+            self.board = initial_board()
+            self.role = 'P1'  # Premier à jouer
+            self.print_board()
+            # L'IA joue immédiatement
+            print("[RAW IA] Planification du premier coup...")
+            threading.Timer(1.0, self.make_ai_move).start()
+            
+        elif code == 1:  # Move received
+            print(f"[RAW IA DEBUG] Traitement du coup reçu - Args: {args}")
+            
+            if len(args) >= 2:  # Au minimum move et player
+                move = args[0]
+                player = args[1]
+                
+                # Si on a le board JSON en 3ème argument, l'utiliser
+                if len(args) >= 3:
+                    board_json = args[2]
+                    try:
+                        self.board = json.loads(board_json)
+                        print(f"[RAW IA DEBUG] Board mis à jour depuis JSON")
+                    except Exception as e:
+                        print(f"[RAW IA ERROR] Impossible de décoder le plateau JSON : {e}")
+                        # Continuer avec le board actuel
+                else:
+                    print(f"[RAW IA DEBUG] Pas de board JSON, on continue avec le board actuel")
+                
+                player_name = "Noir" if player == 'B' else "Blanc"
+                print(f"[RAW IA] {player_name} a joué : {move}")
+                
+                if self.board:
+                    self.print_board()
+                
+                # C'est maintenant notre tour
+                self.my_turn = True
+                self.game_active = True
+                self.current_player = 'white' if player == 'B' else 'black'
+                
+                print(f"[RAW IA DEBUG] État après réception - my_turn: {self.my_turn}, game_active: {self.game_active}")
+                
+                # Envoyer OK
+                self.send_message('-1')
+                
+                # L'IA joue après un délai
+                print("[RAW IA] Planification du coup dans 1 seconde...")
+                threading.Timer(1.0, self.make_ai_move).start()
+                
+            else:
+                print(f"[RAW IA ERROR] Message move invalide - pas assez d'arguments : {args}")
+                    
+        elif code == 2:  # Game end
+            if len(args) >= 1:
+                winner = args[0]
+                if winner == 'B':
+                    print("[RAW IA] Fin de partie - Les noirs ont gagné !")
+                elif winner == 'W':
+                    print("[RAW IA] Fin de partie - Les blancs ont gagné !")
+                else:
+                    print("[RAW IA] Fin de partie - Match nul !")
+                    
+                self.game_active = False
+                self.my_turn = False
+                self.send_message('-1')  # OK
+                
+        elif code == 3:  # Opponent resigned
+            print("[RAW IA] L'adversaire a abandonné - IA a gagné !")
+            self.game_active = False
+            self.my_turn = False
+            self.send_message('-1')
+            
+        elif code == -1:  # OK acknowledgment
+            print("[RAW IA] Acquittement reçu")
+            
+        elif code == -3:  # Illegal move
+            print("[RAW IA ERROR] Coup illégal ! Tentative d'un autre coup...")
+            threading.Timer(0.5, self.make_ai_move).start()
+            
+        else:
+            print(f"[RAW IA] Code non géré : {code}")
+    
+    def print_board(self):
+        """Affiche le plateau de jeu"""
+        if not self.board:
+            return
+            
+        print("\n   A B C D E F G H")
+        for i, row in enumerate(self.board):
+            line = f"{i+1}  "
+            for cell in row:
+                if cell == 'black':
+                    line += "● "
+                elif cell == 'white':
+                    line += "○ "
+                else:
+                    line += ". "
+            print(line)
+        print()
+        
+        # Compter les pions
+        black_count = sum(row.count('black') for row in self.board)
+        white_count = sum(row.count('white') for row in self.board)
+        print(f"Score - Noir: {black_count}, Blanc: {white_count}")
+    
+    def make_ai_move(self):
+        """L'IA fait un coup"""
+        print(f"[RAW IA DEBUG] make_ai_move appelé - my_turn: {self.my_turn}, game_active: {self.game_active}, connected: {self.connected}")
+        
+        if not self.my_turn or not self.game_active or not self.connected:
+            print(f"[RAW IA DEBUG] Conditions non remplies pour jouer")
+            return
+            
+        # Déterminer la couleur de l'IA
+        if self.role == 'P1':
+            my_color = 'black'
+            my_color_protocol = 'B'
+        else:
+            my_color = 'white'
+            my_color_protocol = 'W'
+        
+        print(f"[RAW IA] Réflexion en cours pour {my_color}...")
+        
+        try:
+            # Vérifier d'abord s'il y a des coups valides avec la fonction de base
+            valid_moves_basic = []
+            for row in range(8):
+                for col in range(8):
+                    if is_valid_move(self.board, row, col, my_color):
+                        valid_moves_basic.append((row, col))
+            
+            print(f"[RAW IA DEBUG] Coups valides trouvés (basique) : {len(valid_moves_basic)}")
+            
+            # Use Enhanced AI to get the best move
+            best_move = self.ai.get_move(self.board, my_color)
+            print(f"[RAW IA DEBUG] Meilleur coup de l'IA : {best_move}")
+            
+            if best_move:
+                row, col = best_move
+                move_notation = chr(65 + col) + str(row + 1)
+                print(f"[RAW IA] Coup choisi par l'IA avancée : {move_notation}")
+                
+                # Créer la nouvelle board pour l'envoyer
+                new_board = self.ai.make_move_on_board_cloned(self.board, row, col, my_color)
+                board_json = json.dumps(new_board)
+                message = f'1|{move_notation}|{my_color_protocol}|{board_json}'
+                print(f"[RAW IA DEBUG] Envoi du message : {message}")
+                self.send_message(message)
+                
+                # Mettre à jour le board local
+                self.board = new_board
+                
+            elif valid_moves_basic:
+                # Si l'IA n'a pas trouvé de coup mais qu'il y en a, utiliser un coup aléatoire
+                row, col = random.choice(valid_moves_basic)
+                move_notation = chr(65 + col) + str(row + 1)
+                print(f"[RAW IA] Coup de secours aléatoire : {move_notation}")
+                
+                # Appliquer le coup manuellement
+                new_board = [row[:] for row in self.board]
+                flips = get_flips(new_board, row, col, my_color)
+                new_board[row][col] = my_color
+                for fx, fy in flips:
+                    new_board[fx][fy] = my_color
+                
+                board_json = json.dumps(new_board)
+                message = f'1|{move_notation}|{my_color_protocol}|{board_json}'
+                print(f"[RAW IA DEBUG] Envoi du coup de secours : {message}")
+                self.send_message(message)
+                self.board = new_board
+            else:
+                # Pas de coup possible, passer
+                print(f"[RAW IA] Aucun coup possible, passage du tour")
+                board_json = json.dumps(self.board)
+                message = f'1|NONE|{my_color_protocol}|{board_json}'
+                print(f"[RAW IA DEBUG] Envoi du passage : {message}")
+                self.send_message(message)
+                
+        except Exception as e:
+            print(f"[RAW IA ERROR] Erreur dans l'IA avancée : {e}")
+            import traceback
+            traceback.print_exc()
+            
+            # Fallback to random move
+            valid_moves = []
+            for row in range(8):
+                for col in range(8):
+                    if is_valid_move(self.board, row, col, my_color):
+                        move_notation = chr(65 + col) + str(row + 1)
+                        valid_moves.append(move_notation)
+            
+            if valid_moves:
+                chosen_move = random.choice(valid_moves)
+                print(f"[RAW IA] Coup d'urgence aléatoire : {chosen_move}")
+                board_json = json.dumps(self.board)
+                message = f'1|{chosen_move}|{my_color_protocol}|{board_json}'
+                self.send_message(message)
+            else:
+                board_json = json.dumps(self.board)
+                message = f'1|NONE|{my_color_protocol}|{board_json}'
+                self.send_message(message)
+        
+        self.my_turn = False
+        print(f"[RAW IA DEBUG] Fin de make_ai_move, my_turn maintenant False")
+    
+    def run(self):
+        """Boucle principale de l'IA"""
+        if not self.connect_to_server():
+            return
+            
+        print("\n=== IA RAW SOCKET OTHELLO ===")
+        print("L'IA joue automatiquement via TCP...")
+        
+        # Attendre un peu puis initier la partie si on est P2
+        time.sleep(2)
+        self.role = 'P2'  # Assumer qu'on est P2 (blanc)
+        print("[RAW IA] Initialisation de la partie en tant que P2...")
+        self.send_message('0')  # Initier la partie
+        
+        # Boucle de réception des messages
+        try:
+            while self.connected:
+                message = self.receive_message()
+                if message:
+                    self.handle_message(message)
+                else:
+                    break
+                time.sleep(0.1)  # Petite pause pour éviter la surcharge CPU
+        except KeyboardInterrupt:
+            print("\n[RAW IA] Arrêt de l'IA...")
+        
+        if self.socket:
+            self.socket.close()
+        print("[RAW IA] Déconnexion")
+
+def run_raw_socket_ai_client(server_ip, server_port):
+    """Lance le client IA raw socket"""
+    client = RawSocketAIClient(server_ip, server_port)
+    client.run()
+
+class RawSocketAIServer:
+    """Serveur IA utilisant des sockets TCP bruts avec IA intégrée"""
+    def __init__(self, port):
+        self.port = port
+        self.socket = None
+        self.clients = {}
+        self.ai = EnhancedAI()
+        self.board = initial_board()
+        self.current_player = 'black'
+        self.server_role = 'P1'  # Le serveur joue en tant que P1 (noir)
+        
+    def start_server(self):
+        """Démarre le serveur TCP avec IA"""
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.bind(('0.0.0.0', self.port))
+        self.socket.listen(1)  # Un seul client attendu
+        print(f"[RAW IA SERVER] Serveur IA TCP démarré sur port {self.port}")
+        print(f"[RAW IA SERVER] Attente d'un client IA (Blanc)...")
+        
+        try:
+            client_sock, addr = self.socket.accept()
+            print(f"[RAW IA SERVER] Client IA connecté : {addr}")
+            
+            self.clients[client_sock] = {
+                'role': 'P2',
+                'addr': addr,
+                'connected_at': time.time()
+            }
+            
+            # Démarrer la partie
+            self.handle_client(client_sock)
+            
+        except Exception as e:
+            print(f"[RAW IA SERVER ERROR] Erreur : {e}")
+        finally:
+            if self.socket:
+                self.socket.close()
+    
+    def handle_client(self, client_sock):
+        """Gère la communication avec le client IA"""
+        try:
+            while True:
+                data = client_sock.recv(1024).decode('utf-8').strip()
+                if not data:
+                    break
+                    
+                print(f"[RAW IA SERVER] Reçu : {data}")
+                self.process_message(client_sock, data)
+                
+        except Exception as e:
+            print(f"[RAW IA SERVER ERROR] Erreur client : {e}")
+        finally:
+            client_sock.close()
+            print("[RAW IA SERVER] Client déconnecté")
+    
+    def process_message(self, client_sock, message):
+        """Traite un message reçu du client"""
+        parts = message.split('|')
+        try:
+            code = int(parts[0])
+            args = parts[1:] if len(parts) > 1 else []
+        except:
+            self.send_to_client(client_sock, "-5")  # Message misunderstood
+            return
+            
+        print(f"[RAW IA SERVER DEBUG] Code reçu: {code}, Args: {args}")
+            
+        if code == 0:  # Game initiation par P2
+            print("[RAW IA SERVER] Partie initiée par le client P2")
+            # Acquitter d'abord
+            self.send_to_client(client_sock, "-1")  # OK
+            
+            # L'IA serveur (noir) joue en premier
+            print("[RAW IA SERVER] IA Serveur (Noir) commence la partie")
+            self.board = initial_board()  # S'assurer que le board est initialisé
+            self.print_board()
+            
+            # Démarrer le premier coup après un délai
+            print("[RAW IA SERVER] Planification du premier coup...")
+            threading.Timer(1.0, lambda: self.make_server_ai_move(client_sock)).start()
+            
+        elif code == 1:  # Move du client
+            if len(args) >= 3:
+                move = args[0]
+                player_color = args[1]
+                board_json = args[2]
+                
+                try:
+                    # Mettre à jour notre board avec le coup du client
+                    old_board = self.board
+                    self.board = json.loads(board_json)
+                    print(f"[RAW IA SERVER] Client (Blanc) a joué : {move}")
+                    print(f"[RAW IA SERVER DEBUG] Board mis à jour")
+                    self.print_board()
+                    
+                    # Acquitter le coup
+                    self.send_to_client(client_sock, "-1")
+                    
+                    # À notre tour de jouer
+                    print("[RAW IA SERVER] Au tour de l'IA Serveur...")
+                    threading.Timer(1.0, lambda: self.make_server_ai_move(client_sock)).start()
+                    
+                except Exception as e:
+                    print(f"[RAW IA SERVER ERROR] Erreur de décodage : {e}")
+                    self.send_to_client(client_sock, "-5")
+            else:
+                print(f"[RAW IA SERVER ERROR] Format de message invalide pour le code 1")
+                self.send_to_client(client_sock, "-5")
+                
+        elif code == -1:  # OK du client
+            print("[RAW IA SERVER] Acquittement reçu du client")
+            
+        else:
+            print(f"[RAW IA SERVER] Code non géré : {code}")
+    
+    def make_server_ai_move(self, client_sock=None):
+        """L'IA serveur fait un coup"""
+        print("[RAW IA SERVER] === Début de réflexion de l'IA Serveur (Noir) ===")
+        
+        try:
+            # Vérifier d'abord s'il y a des coups valides avec la fonction de base
+            valid_moves_basic = []
+            for row in range(8):
+                for col in range(8):
+                    if is_valid_move(self.board, row, col, 'black'):
+                        valid_moves_basic.append((row, col))
+            
+            print(f"[RAW IA SERVER DEBUG] Coups valides trouvés (basique) : {len(valid_moves_basic)}")
+            
+            # L'IA serveur joue toujours en noir
+            best_move = self.ai.get_move(self.board, 'black')
+            print(f"[RAW IA SERVER DEBUG] Meilleur coup de l'IA : {best_move}")
+            
+            if best_move:
+                row, col = best_move
+                move_notation = chr(65 + col) + str(row + 1)
+                print(f"[RAW IA SERVER] IA Serveur joue : {move_notation}")
+                
+                # Appliquer le coup au board
+                self.board = self.ai.make_move_on_board_cloned(self.board, row, col, 'black')
+                self.print_board()
+                
+                # Envoyer le coup au client s'il existe
+                if client_sock:
+                    board_json = json.dumps(self.board)
+                    message = f'1|{move_notation}|B|{board_json}'
+                    print(f"[RAW IA SERVER DEBUG] Envoi du message : {message}")
+                    self.send_to_client(client_sock, message)
+                
+            elif valid_moves_basic:
+                # Si l'IA n'a pas trouvé de coup mais qu'il y en a, utiliser un coup aléatoire
+                row, col = random.choice(valid_moves_basic)
+                move_notation = chr(65 + col) + str(row + 1)
+                print(f"[RAW IA SERVER] Coup de secours aléatoire : {move_notation}")
+                
+                # Appliquer le coup manuellement
+                new_board = [row[:] for row in self.board]
+                flips = get_flips(new_board, row, col, 'black')
+                new_board[row][col] = 'black'
+                for fx, fy in flips:
+                    new_board[fx][fy] = 'black'
+                
+                self.board = new_board
+                self.print_board()
+                
+                if client_sock:
+                    board_json = json.dumps(self.board)
+                    message = f'1|{move_notation}|B|{board_json}'
+                    print(f"[RAW IA SERVER DEBUG] Envoi du coup de secours : {message}")
+                    self.send_to_client(client_sock, message)
+            else:
+                print("[RAW IA SERVER] Aucun coup possible pour l'IA Serveur")
+                if client_sock:
+                    board_json = json.dumps(self.board)
+                    message = f'1|NONE|B|{board_json}'
+                    print(f"[RAW IA SERVER DEBUG] Envoi du passage : {message}")
+                    self.send_to_client(client_sock, message)
+                    
+        except Exception as e:
+            print(f"[RAW IA SERVER ERROR] Erreur IA : {e}")
+            import traceback
+            traceback.print_exc()
+        
+        print("[RAW IA SERVER] === Fin de réflexion de l'IA Serveur ===")
+    
+    def send_to_client(self, client_sock, message):
+        """Envoie un message au client"""
+        try:
+            client_sock.send((message + '\n').encode('utf-8'))
+            print(f"[RAW IA SERVER] Envoyé : {message}")
+        except Exception as e:
+            print(f"[RAW IA SERVER ERROR] Impossible d'envoyer : {e}")
+    
+    def print_board(self):
+        """Affiche le plateau de jeu"""
+        print("\n   A B C D E F G H")
+        for i, row in enumerate(self.board):
+            line = f"{i+1}  "
+            for cell in row:
+                if cell == 'black':
+                    line += "● "
+                elif cell == 'white':
+                    line += "○ "
+                else:
+                    line += ". "
+            print(line)
+        print()
+        
+        # Compter les pions
+        black_count = sum(row.count('black') for row in self.board)
+        white_count = sum(row.count('white') for row in self.board)
+        print(f"Score - Noir: {black_count}, Blanc: {white_count}")
+
+def run_raw_socket_ai_server(port):
+    """Lance le serveur IA raw socket"""
+    server = RawSocketAIServer(port)
+    server.start_server()
+
 def main():
     parser = argparse.ArgumentParser(description='Othello Game Server/Client')
     parser.add_argument('--mode', choices=['server', 'client'], help='Run as server or client')
@@ -1896,13 +2420,27 @@ def main():
         if args.raw_socket:
             # Mode raw sockets TCP
             if args.mode == 'server':
-                print(f"[RAW SERVER] Mode serveur TCP sur port {args.port}")
-                print(f"[RAW SERVER] Compatible avec tous les clients utilisant des sockets TCP")
-                run_raw_socket_server(args.port)
+                if args.ai_vs_ai:
+                    print(f"[RAW IA SERVER] Mode serveur IA vs IA TCP sur port {args.port}")
+                    print(f"[RAW IA SERVER] Le serveur joue en tant que Noir (P1)")
+                    print(f"[RAW IA SERVER] Attente d'un client IA (Blanc)...")
+                    print(f"[RAW IA SERVER] Compatible avec tous les clients TCP utilisant le protocole Othello")
+                    run_raw_socket_ai_server(args.port)
+                else:
+                    print(f"[RAW SERVER] Mode serveur TCP sur port {args.port}")
+                    print(f"[RAW SERVER] Compatible avec tous les clients utilisant des sockets TCP")
+                    run_raw_socket_server(args.port)
             elif args.mode == 'client':
-                print(f"[RAW CLIENT] Mode client TCP")
-                print(f"[RAW CLIENT] Connexion au serveur {args.ip}:{args.port}")
-                run_raw_socket_client(args.ip, args.port)
+                if args.ai_vs_ai:
+                    print(f"[RAW IA CLIENT] Mode client IA TCP")
+                    print(f"[RAW IA CLIENT] Connexion au serveur {args.ip}:{args.port}")
+                    print(f"[RAW IA CLIENT] IA joue en tant que Blanc (P2)")
+                    print(f"[RAW IA CLIENT] Compatible avec tous les serveurs TCP utilisant le protocole Othello")
+                    run_raw_socket_ai_client(args.ip, args.port)
+                else:
+                    print(f"[RAW CLIENT] Mode client TCP")
+                    print(f"[RAW CLIENT] Connexion au serveur {args.ip}:{args.port}")
+                    run_raw_socket_client(args.ip, args.port)
             return
             
         # Mode SocketIO (comportement original)
