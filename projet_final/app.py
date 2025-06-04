@@ -735,14 +735,30 @@ class ConsoleClient:
     
     def connect_to_server(self):
         """Se connecter au serveur"""
-        try:
-            url = f"http://{self.server_ip}:{self.server_port}"
-            print(f"[CONNEXION] Tentative de connexion à {url}...")
-            self.sio.connect(url)
-            return True
-        except Exception as e:
-            print(f"[ERREUR] Impossible de se connecter : {e}")
-            return False
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                url = f"http://{self.server_ip}:{self.server_port}"
+                print(f"[CONNEXION] Tentative de connexion {attempt + 1}/{max_retries} à {url}...")
+                self.sio.connect(url, wait_timeout=10)
+                
+                # Attendre que la connexion soit stable
+                time.sleep(1)
+                
+                if self.sio.connected:
+                    print(f"[CONNEXION] Connexion réussie !")
+                    return True
+                else:
+                    print(f"[CONNEXION] Connexion échouée (tentative {attempt + 1})")
+                    
+            except Exception as e:
+                print(f"[CONNEXION ERREUR] Tentative {attempt + 1} échouée : {e}")
+                if attempt < max_retries - 1:
+                    print(f"[CONNEXION] Retry dans 2 secondes...")
+                    time.sleep(2)
+        
+        print(f"[CONNEXION ERREUR] Impossible de se connecter après {max_retries} tentatives")
+        return False
     
     def run(self):
         """Boucle principale du client console"""
@@ -844,9 +860,9 @@ class AIConsoleClient:
         def game_ready(data):
             print(f"[IA] {data['message']}")
             if self.role == 'P2':
-                print("[IA] Initialisation de la partie...")
-                # L'IA P2 initie automatiquement
-                self.sio.emit('message', '0')
+                print("[IA] Initialisation de la partie dans 2 secondes...")
+                # Délai pour s'assurer que la connexion est stable
+                threading.Timer(2.0, self.initiate_game).start()
                 
         @self.sio.event
         def message(raw_message):
@@ -891,7 +907,10 @@ class AIConsoleClient:
                     self.current_player = 'white' if player == 'B' else 'black'
                     
                     # Envoyer OK
-                    self.sio.emit('message', '-1')
+                    try:
+                        self.sio.emit('message', '-1')
+                    except Exception as e:
+                        print(f"[IA ERREUR] Impossible d'envoyer OK : {e}")
                     
                     # L'IA joue après un délai
                     threading.Timer(1.0, self.make_ai_move).start()
@@ -913,13 +932,19 @@ class AIConsoleClient:
                 self.my_turn = False
                 
                 # Envoyer OK
-                self.sio.emit('message', '-1')
+                try:
+                    self.sio.emit('message', '-1')
+                except Exception as e:
+                    print(f"[IA ERREUR] Impossible d'envoyer OK fin de partie : {e}")
                 
         elif code == 3:  # Opponent resigned
             print("[IA] L'adversaire a abandonné - IA a gagné !")
             self.game_active = False
             self.my_turn = False
-            self.sio.emit('message', '-1')
+            try:
+                self.sio.emit('message', '-1')
+            except Exception as e:
+                print(f"[IA ERREUR] Impossible d'envoyer OK abandon : {e}")
             
         elif code == -1:  # OK acknowledgment
             pass  # L'IA n'affiche pas les acquittements
@@ -954,9 +979,26 @@ class AIConsoleClient:
         white_count = sum(row.count('white') for row in self.board)
         print(f"Score - Noir: {black_count}, Blanc: {white_count}")
     
+    def initiate_game(self):
+        """Initie la partie avec vérification de connexion"""
+        if self.sio.connected and self.role == 'P2':
+            print("[IA] Envoi de l'initialisation...")
+            try:
+                self.sio.emit('message', '0')
+            except Exception as e:
+                print(f"[IA ERREUR] Impossible d'envoyer l'initialisation : {e}")
+                # Retry dans 1 seconde
+                threading.Timer(1.0, self.initiate_game).start()
+        else:
+            print(f"[IA ERREUR] Connexion: {self.sio.connected}, Rôle: {self.role}")
+    
     def make_ai_move(self):
         """L'IA fait un coup"""
         if not self.my_turn or not self.game_active:
+            return
+            
+        if not self.sio.connected:
+            print("[IA ERREUR] Connexion perdue, impossible de jouer")
             return
             
         my_color = 'black' if self.role == 'P1' else 'white'
@@ -972,29 +1014,49 @@ class AIConsoleClient:
                     move_notation = chr(65 + col) + str(row + 1)
                     valid_moves.append(move_notation)
         
-        if valid_moves:
-            # L'IA choisit un coup aléatoire (simple)
-            import random
-            chosen_move = random.choice(valid_moves)
-            print(f"[IA] Coup choisi : {chosen_move}")
-            self.sio.emit('message', f'1|{chosen_move}|{my_color_protocol}')
-        else:
-            # Pas de coup possible, passer
-            print(f"[IA] Aucun coup possible, passage du tour")
-            self.sio.emit('message', f'1|NONE|{my_color_protocol}')
+        try:
+            if valid_moves:
+                # L'IA choisit un coup aléatoire (simple)
+                import random
+                chosen_move = random.choice(valid_moves)
+                print(f"[IA] Coup choisi : {chosen_move}")
+                self.sio.emit('message', f'1|{chosen_move}|{my_color_protocol}')
+            else:
+                # Pas de coup possible, passer
+                print(f"[IA] Aucun coup possible, passage du tour")
+                self.sio.emit('message', f'1|NONE|{my_color_protocol}')
+        except Exception as e:
+            print(f"[IA ERREUR] Impossible d'envoyer le coup : {e}")
+            return
         
         self.my_turn = False
     
     def connect_to_server(self):
         """Se connecter au serveur"""
-        try:
-            url = f"http://{self.server_ip}:{self.server_port}"
-            print(f"[IA] Tentative de connexion à {url}...")
-            self.sio.connect(url)
-            return True
-        except Exception as e:
-            print(f"[IA ERREUR] Impossible de se connecter : {e}")
-            return False
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                url = f"http://{self.server_ip}:{self.server_port}"
+                print(f"[IA] Tentative de connexion {attempt + 1}/{max_retries} à {url}...")
+                self.sio.connect(url, wait_timeout=10)
+                
+                # Attendre que la connexion soit stable
+                time.sleep(1)
+                
+                if self.sio.connected:
+                    print(f"[IA] Connexion réussie !")
+                    return True
+                else:
+                    print(f"[IA] Connexion échouée (tentative {attempt + 1})")
+                    
+            except Exception as e:
+                print(f"[IA ERREUR] Tentative {attempt + 1} échouée : {e}")
+                if attempt < max_retries - 1:
+                    print(f"[IA] Retry dans 2 secondes...")
+                    time.sleep(2)
+        
+        print(f"[IA ERREUR] Impossible de se connecter après {max_retries} tentatives")
+        return False
     
     def run(self):
         """Boucle principale de l'IA"""
