@@ -896,15 +896,18 @@ class TranspositionTable:
 
 class EnhancedAI:
     def __init__(self):
-        # Strategic weights for different game phases
+        # Strategic weights optimisés pour être plus agressif
         self.weights = {
-            'corner': 80,    # Reduced from 100
-            'edge': 15,      # Reduced from 20
-            'mobility': 8,   # Reduced from 10
-            'stability': 10, # Reduced from 15
-            'parity': 3      # Reduced from 5
+            'corner': 120,    # Augmenté de 80 à 120
+            'edge': 25,       # Augmenté de 15 à 25
+            'mobility': 15,   # Augmenté de 8 à 15
+            'stability': 20,  # Augmenté de 10 à 20
+            'parity': 5,      # Augmenté de 3 à 5
+            'potential_mobility': 10,  # Nouveau : mobilité potentielle
+            'pattern': 30     # Nouveau : reconnaissance de motifs
         }
-        # Add known openings
+        
+        # Livre d'ouvertures amélioré avec plus de variantes
         self.openings = {
             'initial': [(2, 3), (3, 2), (5, 4), (4, 5)],
             'corner_attack': [
@@ -914,39 +917,75 @@ class EnhancedAI:
             'edge_control': [
                 (0, 3), (0, 4), (3, 0), (4, 0),
                 (3, 7), (4, 7), (7, 3), (7, 4)
-            ]
+            ],
+            'diagonal': [(1, 1), (1, 6), (6, 1), (6, 6)],  # Diagonales
+            'center_expansion': [(2, 2), (2, 5), (5, 2), (5, 5)]  # Expansion centrale
+        }
+        
+        # Motifs dangereux à éviter (positions qui donnent des coins à l'adversaire)
+        self.dangerous_patterns = {
+            (0, 0): [(0, 1), (1, 0), (1, 1)],  # Coin haut-gauche
+            (0, 7): [(0, 6), (1, 7), (1, 6)],  # Coin haut-droite
+            (7, 0): [(7, 1), (6, 0), (6, 1)],  # Coin bas-gauche
+            (7, 7): [(7, 6), (6, 7), (6, 6)]   # Coin bas-droite
         }
 
     def is_opening(self, board):
         piece_count = sum(1 for row in board for cell in row if cell is not None)
-        return piece_count <= 10
+        return piece_count <= 12  # Augmenté de 10 à 12
 
     def get_opening_move(self, board, color):
-        moves = self.get_valid_moves_for_board(board, color)
-        if not moves:
+        valid_moves = self.get_valid_moves_for_board(board, color)
+        if not valid_moves:
             return None
 
-        # Prioritize corners
-        for move in moves:
+        # Prioriser les coins (valeur maximale)
+        for move in valid_moves:
             if self.is_corner(move):
                 return move
 
-        # Then corner attacks
-        for move in moves:
+        # Éviter les motifs dangereux
+        safe_moves = []
+        for move in valid_moves:
+            if not self.is_dangerous_pattern(move):
+                safe_moves.append(move)
+        
+        if safe_moves:
+            valid_moves = safe_moves
+
+        # Ensuite les attaques de coins
+        for move in valid_moves:
             if move in self.openings['corner_attack']:
                 return move
 
-        # Then edge control
-        for move in moves:
+        # Expansion centrale
+        for move in valid_moves:
+            if move in self.openings['center_expansion']:
+                return move
+
+        # Contrôle des bords
+        for move in valid_moves:
             if move in self.openings['edge_control']:
                 return move
 
-        # Finally standard openings
-        for move in moves:
+        # Coups d'ouverture standards
+        for move in valid_moves:
             if move in self.openings['initial']:
                 return move
 
-        return moves[0]
+        # Diagonales
+        for move in valid_moves:
+            if move in self.openings['diagonal']:
+                return move
+
+        return valid_moves[0]
+    
+    def is_dangerous_pattern(self, move):
+        """Vérifie si un coup donne accès à un coin à l'adversaire"""
+        for corner, dangerous_moves in self.dangerous_patterns.items():
+            if move in dangerous_moves:
+                return True
+        return False
 
     def is_corner(self, move):
         return (move[0] == 0 or move[0] == 7) and (move[1] == 0 or move[1] == 7)
@@ -958,7 +997,7 @@ class EnhancedAI:
         tt = TranspositionTable()
         zobrist = Zobrist()
 
-        # Check if we're in opening phase
+        # Vérifier si on est en ouverture
         if self.is_opening(board):
             move = self.get_opening_move(board, color)
             if move:
@@ -968,19 +1007,25 @@ class EnhancedAI:
         if not moves:
             return None
 
-        # Adaptive depth based on game state
+        # Profondeur adaptative améliorée
         piece_count = sum(1 for row in board for cell in row if cell is not None)
+        empty_count = 64 - piece_count
         mobility = len(moves)
-        max_depth = 4  # Reduced from 6
         
-        # Increase depth in endgame or when few moves available
-        if piece_count > 50:
-            max_depth = 6  # Reduced from 8
+        # Endgame parfait : recherche complète dans les 12 derniers coups
+        if empty_count <= 12:
+            max_depth = empty_count  # Recherche complète
+        elif empty_count <= 20:
+            max_depth = 8  # Augmenté de 6 à 8
+        elif piece_count > 45:
+            max_depth = 7  # Augmenté de 6 à 7
         elif mobility <= 5:
-            max_depth = 5  # Reduced from 7
+            max_depth = 6  # Augmenté de 5 à 6
+        else:
+            max_depth = 5  # Augmenté de 4 à 5
 
-        # Sort moves by evaluation for better alpha-beta pruning
-        sorted_moves = self.sort_moves(moves, board, color)
+        # Tri des coups amélioré
+        sorted_moves = self.sort_moves_advanced(moves, board, color)
         
         best_move = None
         best_score = float('-inf')
@@ -988,14 +1033,79 @@ class EnhancedAI:
         for move in sorted_moves:
             new_board = self.make_move_on_board_cloned(board, move[0], move[1], color)
             hash_value = zobrist.hash_board(new_board)
-            score = -self.minimax_with_tt(new_board, max_depth - 1, float('-inf'), float('inf'), 
-                                         self.get_opponent(color), tt, zobrist, hash_value)
+            
+            # Utilisation d'aspiration windows pour des recherches plus rapides
+            if best_score == float('-inf'):
+                score = -self.minimax_with_tt(new_board, max_depth - 1, float('-inf'), float('inf'), 
+                                             self.get_opponent(color), tt, zobrist, hash_value)
+            else:
+                # Aspiration window
+                alpha = best_score - 50
+                beta = best_score + 50
+                score = -self.minimax_with_tt(new_board, max_depth - 1, -beta, -alpha, 
+                                             self.get_opponent(color), tt, zobrist, hash_value)
+                # Si on sort de la fenêtre, recherche complète
+                if score <= alpha or score >= beta:
+                    score = -self.minimax_with_tt(new_board, max_depth - 1, float('-inf'), float('inf'), 
+                                                 self.get_opponent(color), tt, zobrist, hash_value)
 
             if score > best_score:
                 best_score = score
                 best_move = move
 
         return best_move
+    
+    def sort_moves_advanced(self, moves, board, color):
+        """Tri des coups amélioré avec plus de critères"""
+        scored_moves = []
+        for move in moves:
+            score = 0
+            row, col = move
+            
+            # Bonus corner (priorité maximale)
+            if self.is_corner(move):
+                score += 1000
+            
+            # Pénalité pour motifs dangereux
+            elif self.is_dangerous_pattern(move):
+                score -= 500
+            
+            # Bonus edge
+            elif self.is_edge(move):
+                score += 100
+            
+            # Bonus pour le nombre de pions retournés
+            pieces_to_flip = self.get_pieces_to_flip_for_board(board, row, col, color)
+            score += len(pieces_to_flip) * 10
+            
+            # Bonus pour la mobilité après le coup
+            new_board = self.make_move_on_board_cloned(board, row, col, color)
+            my_mobility = len(self.get_valid_moves_for_board(new_board, color))
+            opponent_mobility = len(self.get_valid_moves_for_board(new_board, self.get_opponent(color)))
+            score += (my_mobility - opponent_mobility) * 5
+            
+            # Bonus pour la stabilité (proximité des bords et coins)
+            stability_score = self.evaluate_position_stability(row, col)
+            score += stability_score
+            
+            scored_moves.append((move, score))
+        
+        scored_moves.sort(key=lambda x: x[1], reverse=True)
+        return [move for move, score in scored_moves]
+    
+    def evaluate_position_stability(self, row, col):
+        """Évalue la stabilité d'une position"""
+        score = 0
+        
+        # Distance des bords (plus c'est proche, plus c'est stable)
+        min_distance_to_edge = min(row, col, 7-row, 7-col)
+        score += (4 - min_distance_to_edge) * 2
+        
+        # Bonus pour les positions centrales en début de partie
+        if 2 <= row <= 5 and 2 <= col <= 5:
+            score += 5
+            
+        return score
 
     def get_pieces_to_flip_for_board(self, board, row, col, player):
         pieces_to_flip = []
@@ -1030,28 +1140,23 @@ class EnhancedAI:
             new_board[r][c] = player
         return new_board
 
-    def sort_moves(self, moves, board, player):
-        scored_moves = []
-        for move in moves:
-            score = self.quick_evaluate_move(move, board, player)
-            scored_moves.append((move, score))
-        scored_moves.sort(key=lambda x: x[1], reverse=True)
-        return [move for move, score in scored_moves]
-
     def quick_evaluate_move(self, move, board, player):
         score = 0
         row, col = move
         
-        # Corner bonus (100 points)
+        # Corner bonus (priorité absolue)
         if self.is_corner(move):
-            score += 100
-        # Edge bonus (20 points)
+            score += 1000
+        # Pénalité pour motifs dangereux
+        elif self.is_dangerous_pattern(move):
+            score -= 500
+        # Edge bonus
         elif self.is_edge(move):
-            score += 20
+            score += 100
         
         # Mobility bonus (number of flips)
         pieces_to_flip = self.get_pieces_to_flip_for_board(board, row, col, player)
-        score += len(pieces_to_flip)
+        score += len(pieces_to_flip) * 5
         
         return score
 
@@ -1071,7 +1176,7 @@ class EnhancedAI:
             return -self.minimax_with_tt(board, depth - 1, -beta, -alpha, self.get_opponent(player), tt, zobrist, hash_value)
 
         # Sort moves for better alpha-beta pruning
-        sorted_moves = self.sort_moves(valid_moves, board, player)
+        sorted_moves = self.sort_moves_advanced(valid_moves, board, player)
         
         value = float('-inf')
         flag = 'UPPERBOUND'
@@ -1105,13 +1210,74 @@ class EnhancedAI:
                 elif cell == self.get_opponent(player):
                     score -= weights[r][c]
 
-        # Add strategic evaluations
+        # Strategic evaluations avec poids améliorés
         score += self.evaluate_corners(board, player) * self.weights['corner']
         score += self.evaluate_edges(board, player) * self.weights['edge']
         score += self.evaluate_mobility(board, player) * self.weights['mobility']
+        score += self.evaluate_potential_mobility(board, player) * self.weights['potential_mobility']
         score += self.evaluate_stability(board, player) * self.weights['stability']
         score += self.evaluate_parity(board, player) * self.weights['parity']
+        score += self.evaluate_patterns(board, player) * self.weights['pattern']
 
+        return score
+    
+    def evaluate_potential_mobility(self, board, player):
+        """Évalue la mobilité potentielle (cases vides adjacentes à nos pions)"""
+        my_potential = 0
+        opponent_potential = 0
+        opponent = self.get_opponent(player)
+        
+        directions = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
+        
+        for r in range(8):
+            for c in range(8):
+                if board[r][c] is None:  # Case vide
+                    adjacent_to_me = False
+                    adjacent_to_opponent = False
+                    
+                    for dx, dy in directions:
+                        nr, nc = r + dx, c + dy
+                        if 0 <= nr < 8 and 0 <= nc < 8:
+                            if board[nr][nc] == player:
+                                adjacent_to_me = True
+                            elif board[nr][nc] == opponent:
+                                adjacent_to_opponent = True
+                    
+                    if adjacent_to_me:
+                        my_potential += 1
+                    if adjacent_to_opponent:
+                        opponent_potential += 1
+        
+        return my_potential - opponent_potential
+    
+    def evaluate_patterns(self, board, player):
+        """Évalue des motifs spécifiques"""
+        score = 0
+        opponent = self.get_opponent(player)
+        
+        # Pénalité pour donner accès aux coins
+        for corner, dangerous_positions in self.dangerous_patterns.items():
+            corner_r, corner_c = corner
+            if board[corner_r][corner_c] is None:  # Coin libre
+                for pos_r, pos_c in dangerous_positions:
+                    if board[pos_r][pos_c] == player:
+                        score -= 50  # Pénalité importante
+                    elif board[pos_r][pos_c] == opponent:
+                        score += 25  # Bonus si l'adversaire a cette position dangereuse
+        
+        # Bonus pour contrôler les lignes de coins
+        corner_lines = [
+            [(0, 0), (0, 1), (0, 2), (0, 3)],  # Ligne haut
+            [(0, 0), (1, 0), (2, 0), (3, 0)],  # Ligne gauche
+            # etc.
+        ]
+        
+        for line in corner_lines:
+            my_count = sum(1 for r, c in line if board[r][c] == player)
+            opponent_count = sum(1 for r, c in line if board[r][c] == opponent)
+            if my_count > opponent_count:
+                score += my_count * 5
+        
         return score
 
     def evaluate_corners(self, board, player):
@@ -1121,8 +1287,8 @@ class EnhancedAI:
         for r, c in corners:
             if board[r][c] == player:
                 score += 1
-                # Bonus for controlling adjacent edges
-                score += self.evaluate_corner_adjacent_edges(board, r, c, player) * 0.5
+                # Bonus significatif pour contrôler les lignes adjacentes
+                score += self.evaluate_corner_adjacent_edges(board, r, c, player) * 0.8  # Augmenté
             elif board[r][c] == self.get_opponent(player):
                 score -= 1
         
@@ -1164,31 +1330,31 @@ class EnhancedAI:
         score = 0
         opponent = self.get_opponent(player)
         
-        # Evaluate all edges except corners
+        # Bonus plus important pour les bords
         for i in range(1, 7):
             # Top edge
             if board[0][i] == player:
-                score += 1
+                score += 1.5  # Augmenté
             elif board[0][i] == opponent:
-                score -= 1
+                score -= 1.5
             
             # Bottom edge
             if board[7][i] == player:
-                score += 1
+                score += 1.5
             elif board[7][i] == opponent:
-                score -= 1
+                score -= 1.5
             
             # Left edge
             if board[i][0] == player:
-                score += 1
+                score += 1.5
             elif board[i][0] == opponent:
-                score -= 1
+                score -= 1.5
             
             # Right edge
             if board[i][7] == player:
-                score += 1
+                score += 1.5
             elif board[i][7] == opponent:
-                score -= 1
+                score -= 1.5
         
         return score
 
@@ -1196,123 +1362,122 @@ class EnhancedAI:
         my_moves = len(self.get_valid_moves_for_board(board, player))
         opp_moves = len(self.get_valid_moves_for_board(board, self.get_opponent(player)))
         
-        # Bonus for having more moves than opponent
-        score = my_moves - opp_moves
+        # Bonus pour avoir plus de mobilité
+        mobility_diff = my_moves - opp_moves
         
-        # Penalty for moves that give opponent corner access
-        score -= self.count_dangerous_moves(board, player) * 2
+        # Pénalité plus forte pour les coups qui donnent des coins
+        dangerous_penalty = self.count_dangerous_moves(board, player) * 3  # Augmenté
         
-        return score
+        return mobility_diff - dangerous_penalty
 
     def count_dangerous_moves(self, board, player):
         dangerous_count = 0
         moves = self.get_valid_moves_for_board(board, player)
-        corners = [(0,0), (0,7), (7,0), (7,7)]
         
         for move in moves:
-            for corner_row, corner_col in corners:
-                if self.is_dangerous_move(board, move, corner_row, corner_col):
-                    dangerous_count += 1
-                    break
+            if self.is_dangerous_pattern(move):
+                dangerous_count += 1
         
         return dangerous_count
-
-    def is_dangerous_move(self, board, move, corner_row, corner_col):
-        # Check if move is adjacent to corner
-        row_diff = abs(move[0] - corner_row)
-        col_diff = abs(move[1] - corner_col)
-        
-        if row_diff <= 1 and col_diff <= 1:
-            # Check if corner is empty
-            if board[corner_row][corner_col] is None:
-                return True
-        
-        return False
 
     def evaluate_stability(self, board, player):
         stability = 0
         opponent = self.get_opponent(player)
         
-        # Check for stable discs (can't be flipped)
+        # Évaluation améliorée de la stabilité
         for r in range(8):
             for c in range(8):
                 if board[r][c] == player:
-                    if self.is_stable_disc(board, r, c, player):
-                        stability += 1
+                    stability_value = self.calculate_disc_stability(board, r, c, player)
+                    stability += stability_value
                 elif board[r][c] == opponent:
-                    if self.is_stable_disc(board, r, c, opponent):
-                        stability -= 1
+                    stability_value = self.calculate_disc_stability(board, r, c, opponent)
+                    stability -= stability_value
         
         return stability
-
-    def is_stable_disc(self, board, row, col, player):
-        # A disc is stable if it's connected to a corner or edge
-        # and all adjacent discs in that direction are of the same color
-        directions = [
-            (-1, -1), (-1, 0), (-1, 1),
-            (0, -1),           (0, 1),
-            (1, -1),  (1, 0),  (1, 1)
-        ]
+    
+    def calculate_disc_stability(self, board, row, col, player):
+        """Calcule la stabilité d'un pion spécifique"""
+        # Coins = totalement stables
+        if self.is_corner((row, col)):
+            return 3
+            
+        # Bords = partiellement stables
+        if self.is_edge((row, col)):
+            return 2
+            
+        # Vérifier la stabilité directionnelle
+        directions = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+        stable_directions = 0
         
         for dx, dy in directions:
-            x = row + dx
-            y = col + dy
-            is_stable_in_direction = True
-            
-            while 0 <= x < 8 and 0 <= y < 8:
-                if board[x][y] != player:
-                    is_stable_in_direction = False
-                    break
-                x += dx
-                y += dy
-            
-            if is_stable_in_direction:
-                return True
+            if self.is_stable_in_direction(board, row, col, dx, dy, player):
+                stable_directions += 1
         
-        return False
+        return stable_directions / 8  # Normaliser entre 0 et 1
+    
+    def is_stable_in_direction(self, board, row, col, dx, dy, player):
+        """Vérifie si un pion est stable dans une direction donnée"""
+        # Vérifier dans une direction
+        x, y = row + dx, col + dy
+        while 0 <= x < 8 and 0 <= y < 8:
+            if board[x][y] != player:
+                return False
+            x += dx
+            y += dy
+            
+        # Vérifier dans la direction opposée
+        x, y = row - dx, col - dy
+        while 0 <= x < 8 and 0 <= y < 8:
+            if board[x][y] != player:
+                return False
+            x -= dx
+            y -= dy
+            
+        return True
 
     def evaluate_parity(self, board, player):
         total_discs = sum(1 for row in board for cell in row if cell is not None)
         my_discs = sum(1 for row in board for cell in row if cell == player)
         opp_discs = sum(1 for row in board for cell in row if cell == self.get_opponent(player))
         
-        # In endgame, having more discs is better
+        # En fin de partie, avoir plus de pions est mieux
         if total_discs > 50:
-            return my_discs - opp_discs
+            return (my_discs - opp_discs) * 2  # Augmenté
         
-        # In early/mid game, having fewer discs can be advantageous
-        # as it often means better mobility
-        return opp_discs - my_discs
+        # En milieu de partie, avoir moins de pions peut être avantageux
+        # mais on réduit cette pénalité
+        return (opp_discs - my_discs) * 0.5  # Réduit
 
     def get_opponent(self, player):
         return 'white' if player == 'black' else 'black'
 
     def get_dynamic_weights(self, board):
-        # Opening game weights (simplified)
+        # Poids améliorés pour l'ouverture
         opening = [
-            [80, -15, 8, 4, 4, 8, -15, 80],
-            [-15, -40, -2, -2, -2, -2, -40, -15],
-            [8, -2, 1, 1, 1, 1, -2, 8],
-            [4, -2, 1, 1, 1, 1, -2, 4],
-            [4, -2, 1, 1, 1, 1, -2, 4],
-            [8, -2, 1, 1, 1, 1, -2, 8],
-            [-15, -40, -2, -2, -2, -2, -40, -15],
-            [80, -15, 8, 4, 4, 8, -15, 80]
+            [120, -20, 20, 5, 5, 20, -20, 120],      # Coins plus importants
+            [-20, -50, -5, -5, -5, -5, -50, -20],   # Positions dangereuses plus pénalisées
+            [20, -5, 15, 3, 3, 15, -5, 20],
+            [5, -5, 3, 3, 3, 3, -5, 5],
+            [5, -5, 3, 3, 3, 3, -5, 5],
+            [20, -5, 15, 3, 3, 15, -5, 20],
+            [-20, -50, -5, -5, -5, -5, -50, -20],
+            [120, -20, 20, 5, 5, 20, -20, 120]
         ]
 
-        # Endgame weights (simplified)
+        # Poids pour la fin de partie
         endgame = [
-            [100, -20, 10, 5, 5, 10, -20, 100],
-            [-20, -50, -3, -3, -3, -3, -50, -20],
-            [10, -3, 2, 2, 2, 2, -3, 10],
-            [5, -3, 2, 2, 2, 2, -3, 5],
-            [5, -3, 2, 2, 2, 2, -3, 5],
-            [10, -3, 2, 2, 2, 2, -3, 10],
-            [-20, -50, -3, -3, -3, -3, -50, -20],
-            [100, -20, 10, 5, 5, 10, -20, 100]
+            [150, -25, 25, 10, 10, 25, -25, 150],    # Coins encore plus importants
+            [-25, -60, -8, -8, -8, -8, -60, -25],
+            [25, -8, 20, 5, 5, 20, -8, 25],
+            [10, -8, 5, 5, 5, 5, -8, 10],
+            [10, -8, 5, 5, 5, 5, -8, 10],
+            [25, -8, 20, 5, 5, 20, -8, 25],
+            [-25, -60, -8, -8, -8, -8, -60, -25],
+            [150, -25, 25, 10, 10, 25, -25, 150]
         ]
 
-        # Interpolate between opening and endgame based on piece count
+        # Interpolation améliorée
         count = sum(1 for row in board for cell in row if cell is not None)
         alpha = max(0, min(1, (count - 20) / (58 - 20)))
         
@@ -1902,7 +2067,9 @@ class RawSocketAIClient:
         """Envoie un message au serveur"""
         if self.connected:
             try:
-                self.socket.send((message + '\n').encode('utf-8'))
+                # S'assurer qu'il n'y a qu'un seul \n à la fin
+                clean_message = message.strip() + '\n'
+                self.socket.send(clean_message.encode('utf-8'))
                 print(f"[RAW IA] Envoyé : {message}")
             except Exception as e:
                 print(f"[RAW IA ERROR] Envoi échoué : {e}")
@@ -1923,12 +2090,14 @@ class RawSocketAIClient:
     
     def handle_message(self, message):
         """Traite un message reçu"""
-        parts = message.split('|')
+        # Nettoyer le message de tout caractère de fin de ligne
+        clean_message = message.strip()
+        parts = clean_message.split('|')
         try:
             code = int(parts[0])
             args = parts[1:] if len(parts) > 1 else []
         except:
-            print("[RAW IA ERROR] Message invalide reçu")
+            print(f"[RAW IA ERROR] Message invalide reçu : '{clean_message}'")
             return
             
         print(f"[RAW IA DEBUG] Message reçu - Code: {code}, Args: {args}, Nombre d'args: {len(args)}")
@@ -1962,7 +2131,33 @@ class RawSocketAIClient:
                         print(f"[RAW IA ERROR] Impossible de décoder le plateau JSON : {e}")
                         # Continuer avec le board actuel
                 else:
-                    print(f"[RAW IA DEBUG] Pas de board JSON, on continue avec le board actuel")
+                    print(f"[RAW IA DEBUG] Pas de board JSON, application manuelle du coup")
+                    # S'assurer qu'on a un board valide
+                    if not self.board:
+                        print(f"[RAW IA DEBUG] Initialisation d'un board par défaut")
+                        self.board = initial_board()
+                    
+                    # Appliquer manuellement le coup reçu
+                    if move != 'NONE':
+                        try:
+                            col = ord(move[0]) - 65  # A=0, B=1, etc.
+                            row = int(move[1:]) - 1  # 1=0, 2=1, etc.
+                            opponent_color = 'black' if player == 'B' else 'white'
+                            
+                            print(f"[RAW IA DEBUG] Application du coup {move} ({row},{col}) pour {opponent_color}")
+                            
+                            # Vérifier que le coup est valide
+                            if is_valid_move(self.board, row, col, opponent_color):
+                                # Appliquer le coup
+                                flips = get_flips(self.board, row, col, opponent_color)
+                                self.board[row][col] = opponent_color
+                                for fx, fy in flips:
+                                    self.board[fx][fy] = opponent_color
+                                print(f"[RAW IA DEBUG] Coup appliqué avec succès, {len(flips)} pions retournés")
+                            else:
+                                print(f"[RAW IA ERROR] Le coup {move} n'est pas valide !")
+                        except Exception as e:
+                            print(f"[RAW IA ERROR] Erreur lors de l'application du coup : {e}")
                 
                 player_name = "Noir" if player == 'B' else "Blanc"
                 print(f"[RAW IA] {player_name} a joué : {move}")
@@ -1977,8 +2172,8 @@ class RawSocketAIClient:
                 
                 print(f"[RAW IA DEBUG] État après réception - my_turn: {self.my_turn}, game_active: {self.game_active}")
                 
-                # Envoyer OK
-                self.send_message('-1')
+                # Plus besoin d'envoyer OK selon le nouveau protocole
+                # self.send_message('-1')
                 
                 # L'IA joue après un délai
                 print("[RAW IA] Planification du coup dans 1 seconde...")
@@ -1999,13 +2194,15 @@ class RawSocketAIClient:
                     
                 self.game_active = False
                 self.my_turn = False
-                self.send_message('-1')  # OK
+                # Plus besoin d'envoyer OK
+                # self.send_message('-1')
                 
         elif code == 3:  # Opponent resigned
             print("[RAW IA] L'adversaire a abandonné - IA a gagné !")
             self.game_active = False
             self.my_turn = False
-            self.send_message('-1')
+            # Plus besoin d'envoyer OK
+            # self.send_message('-1')
             
         elif code == -1:  # OK acknowledgment
             print("[RAW IA] Acquittement reçu")
@@ -2014,12 +2211,16 @@ class RawSocketAIClient:
             print("[RAW IA ERROR] Coup illégal ! Tentative d'un autre coup...")
             threading.Timer(0.5, self.make_ai_move).start()
             
+        elif code == -5:  # Message misunderstood
+            print("[RAW IA ERROR] Le serveur n'a pas compris notre message")
+            
         else:
             print(f"[RAW IA] Code non géré : {code}")
     
     def print_board(self):
         """Affiche le plateau de jeu"""
         if not self.board:
+            print("[RAW IA DEBUG] Aucun board à afficher")
             return
             
         print("\n   A B C D E F G H")
@@ -2048,6 +2249,11 @@ class RawSocketAIClient:
             print(f"[RAW IA DEBUG] Conditions non remplies pour jouer")
             return
             
+        # S'assurer qu'on a un board valide
+        if not self.board:
+            print(f"[RAW IA DEBUG] Pas de board, initialisation par défaut")
+            self.board = initial_board()
+            
         # Déterminer la couleur de l'IA
         if self.role == 'P1':
             my_color = 'black'
@@ -2068,6 +2274,15 @@ class RawSocketAIClient:
             
             print(f"[RAW IA DEBUG] Coups valides trouvés (basique) : {len(valid_moves_basic)}")
             
+            # Vérifier si la partie est finie avant de jouer
+            winner = self.check_game_end()
+            if winner is not None:
+                print(f"[RAW IA] Fin de partie détectée - Gagnant: {winner}")
+                self.send_message(f'2|{winner}')
+                self.game_active = False
+                self.my_turn = False
+                return
+            
             # Use Enhanced AI to get the best move
             best_move = self.ai.get_move(self.board, my_color)
             print(f"[RAW IA DEBUG] Meilleur coup de l'IA : {best_move}")
@@ -2077,15 +2292,23 @@ class RawSocketAIClient:
                 move_notation = chr(65 + col) + str(row + 1)
                 print(f"[RAW IA] Coup choisi par l'IA avancée : {move_notation}")
                 
-                # Créer la nouvelle board pour l'envoyer
+                # Appliquer le coup au board local
                 new_board = self.ai.make_move_on_board_cloned(self.board, row, col, my_color)
-                board_json = json.dumps(new_board)
-                message = f'1|{move_notation}|{my_color_protocol}|{board_json}'
+                self.board = new_board
+                
+                # Envoyer juste le coup sans JSON
+                message = f'1|{move_notation}|{my_color_protocol}'
                 print(f"[RAW IA DEBUG] Envoi du message : {message}")
                 self.send_message(message)
                 
-                # Mettre à jour le board local
-                self.board = new_board
+                # Vérifier si la partie est finie après notre coup
+                winner = self.check_game_end()
+                if winner is not None:
+                    print(f"[RAW IA] Fin de partie après notre coup - Gagnant: {winner}")
+                    self.send_message(f'2|{winner}')
+                    self.game_active = False
+                    self.my_turn = False
+                    return
                 
             elif valid_moves_basic:
                 # Si l'IA n'a pas trouvé de coup mais qu'il y en a, utiliser un coup aléatoire
@@ -2100,42 +2323,61 @@ class RawSocketAIClient:
                 for fx, fy in flips:
                     new_board[fx][fy] = my_color
                 
-                board_json = json.dumps(new_board)
-                message = f'1|{move_notation}|{my_color_protocol}|{board_json}'
+                self.board = new_board
+                
+                # Envoyer juste le coup sans JSON
+                message = f'1|{move_notation}|{my_color_protocol}'
                 print(f"[RAW IA DEBUG] Envoi du coup de secours : {message}")
                 self.send_message(message)
-                self.board = new_board
+                
+                # Vérifier si la partie est finie après notre coup
+                winner = self.check_game_end()
+                if winner is not None:
+                    print(f"[RAW IA] Fin de partie après notre coup de secours - Gagnant: {winner}")
+                    self.send_message(f'2|{winner}')
+                    self.game_active = False
+                    self.my_turn = False
+                    return
             else:
                 # Pas de coup possible, passer
                 print(f"[RAW IA] Aucun coup possible, passage du tour")
-                board_json = json.dumps(self.board)
-                message = f'1|NONE|{my_color_protocol}|{board_json}'
+                message = f'1|NONE|{my_color_protocol}'
                 print(f"[RAW IA DEBUG] Envoi du passage : {message}")
                 self.send_message(message)
+                
+                # Vérifier si la partie est finie après notre passage
+                winner = self.check_game_end()
+                if winner is not None:
+                    print(f"[RAW IA] Fin de partie après passage - Gagnant: {winner}")
+                    self.send_message(f'2|{winner}')
+                    self.game_active = False
+                    self.my_turn = False
+                    return
                 
         except Exception as e:
             print(f"[RAW IA ERROR] Erreur dans l'IA avancée : {e}")
             import traceback
             traceback.print_exc()
             
-            # Fallback to random move
+            # Fallback to random move if AI fails
             valid_moves = []
-            for row in range(8):
-                for col in range(8):
-                    if is_valid_move(self.board, row, col, my_color):
-                        move_notation = chr(65 + col) + str(row + 1)
-                        valid_moves.append(move_notation)
-            
-            if valid_moves:
-                chosen_move = random.choice(valid_moves)
-                print(f"[RAW IA] Coup d'urgence aléatoire : {chosen_move}")
-                board_json = json.dumps(self.board)
-                message = f'1|{chosen_move}|{my_color_protocol}|{board_json}'
-                self.send_message(message)
-            else:
-                board_json = json.dumps(self.board)
-                message = f'1|NONE|{my_color_protocol}|{board_json}'
-                self.send_message(message)
+            try:
+                for row in range(8):
+                    for col in range(8):
+                        if self.board and is_valid_move(self.board, row, col, my_color):
+                            move_notation = chr(65 + col) + str(row + 1)
+                            valid_moves.append(move_notation)
+                
+                if valid_moves:
+                    chosen_move = random.choice(valid_moves)
+                    print(f"[RAW IA] Coup d'urgence aléatoire : {chosen_move}")
+                    message = f'1|{chosen_move}|{my_color_protocol}'
+                    self.send_message(message)
+                else:
+                    message = f'1|NONE|{my_color_protocol}'
+                    self.send_message(message)
+            except Exception as fallback_error:
+                print(f"[RAW IA ERROR] Erreur même dans le fallback : {fallback_error}")
         
         self.my_turn = False
         print(f"[RAW IA DEBUG] Fin de make_ai_move, my_turn maintenant False")
@@ -2169,6 +2411,38 @@ class RawSocketAIClient:
         if self.socket:
             self.socket.close()
         print("[RAW IA] Déconnexion")
+    
+    def check_game_end(self):
+        """Vérifie si la partie est terminée et retourne le gagnant"""
+        if not self.board:
+            return None
+            
+        # Vérifier les coups valides pour les deux joueurs
+        black_moves = []
+        white_moves = []
+        for row in range(8):
+            for col in range(8):
+                if is_valid_move(self.board, row, col, 'black'):
+                    black_moves.append((row, col))
+                if is_valid_move(self.board, row, col, 'white'):
+                    white_moves.append((row, col))
+        
+        # Si les deux joueurs n'ont plus de coups valides, la partie est finie
+        if not black_moves and not white_moves:
+            # Compter les pions
+            black_count = sum(row.count('black') for row in self.board)
+            white_count = sum(row.count('white') for row in self.board)
+            
+            print(f"[RAW IA DEBUG] Fin de partie détectée - Noir: {black_count}, Blanc: {white_count}")
+            
+            if black_count > white_count:
+                return 'B'
+            elif white_count > black_count:
+                return 'W'
+            else:
+                return 'NONE'
+        
+        return None
 
 def run_raw_socket_ai_client(server_ip, server_port):
     """Lance le client IA raw socket"""
@@ -2185,6 +2459,38 @@ class RawSocketAIServer:
         self.board = initial_board()
         self.current_player = 'black'
         self.server_role = 'P1'  # Le serveur joue en tant que P1 (noir)
+        
+    def check_game_end(self):
+        """Vérifie si la partie est terminée et retourne le gagnant"""
+        if not self.board:
+            return None
+            
+        # Vérifier les coups valides pour les deux joueurs
+        black_moves = []
+        white_moves = []
+        for row in range(8):
+            for col in range(8):
+                if is_valid_move(self.board, row, col, 'black'):
+                    black_moves.append((row, col))
+                if is_valid_move(self.board, row, col, 'white'):
+                    white_moves.append((row, col))
+        
+        # Si les deux joueurs n'ont plus de coups valides, la partie est finie
+        if not black_moves and not white_moves:
+            # Compter les pions
+            black_count = sum(row.count('black') for row in self.board)
+            white_count = sum(row.count('white') for row in self.board)
+            
+            print(f"[RAW IA SERVER DEBUG] Fin de partie détectée - Noir: {black_count}, Blanc: {white_count}")
+            
+            if black_count > white_count:
+                return 'B'
+            elif white_count > black_count:
+                return 'W'
+            else:
+                return 'NONE'
+        
+        return None
         
     def start_server(self):
         """Démarre le serveur TCP avec IA"""
@@ -2233,11 +2539,14 @@ class RawSocketAIServer:
     
     def process_message(self, client_sock, message):
         """Traite un message reçu du client"""
-        parts = message.split('|')
+        # Nettoyer le message de tout caractère de fin de ligne
+        clean_message = message.strip()
+        parts = clean_message.split('|')
         try:
             code = int(parts[0])
             args = parts[1:] if len(parts) > 1 else []
         except:
+            print(f"[RAW IA SERVER ERROR] Message invalide : '{clean_message}'")
             self.send_to_client(client_sock, "-5")  # Message misunderstood
             return
             
@@ -2245,8 +2554,8 @@ class RawSocketAIServer:
             
         if code == 0:  # Game initiation par P2
             print("[RAW IA SERVER] Partie initiée par le client P2")
-            # Acquitter d'abord
-            self.send_to_client(client_sock, "-1")  # OK
+            # Plus besoin d'acquitter selon le nouveau protocole
+            # self.send_to_client(client_sock, "-1")
             
             # L'IA serveur (noir) joue en premier
             print("[RAW IA SERVER] IA Serveur (Noir) commence la partie")
@@ -2258,32 +2567,52 @@ class RawSocketAIServer:
             threading.Timer(1.0, lambda: self.make_server_ai_move(client_sock)).start()
             
         elif code == 1:  # Move du client
-            if len(args) >= 3:
+            if len(args) >= 2:  # Au minimum move et player
                 move = args[0]
                 player_color = args[1]
-                board_json = args[2]
                 
-                try:
-                    # Mettre à jour notre board avec le coup du client
-                    old_board = self.board
-                    self.board = json.loads(board_json)
-                    print(f"[RAW IA SERVER] Client (Blanc) a joué : {move}")
-                    print(f"[RAW IA SERVER DEBUG] Board mis à jour")
-                    self.print_board()
+                # Appliquer manuellement le coup du client
+                if move != 'NONE':
+                    try:
+                        col = ord(move[0]) - 65  # A=0, B=1, etc.
+                        row = int(move[1:]) - 1  # 1=0, 2=1, etc.
+                        client_color = 'white' if player_color == 'W' else 'black'
+                        
+                        print(f"[RAW IA SERVER DEBUG] Application du coup {move} ({row},{col}) pour {client_color}")
+                        
+                        # Vérifier que le coup est valide
+                        if is_valid_move(self.board, row, col, client_color):
+                            # Appliquer le coup
+                            flips = get_flips(self.board, row, col, client_color)
+                            self.board[row][col] = client_color
+                            for fx, fy in flips:
+                                self.board[fx][fy] = client_color
+                            print(f"[RAW IA SERVER DEBUG] Coup client appliqué avec succès, {len(flips)} pions retournés")
+                        else:
+                            print(f"[RAW IA SERVER ERROR] Le coup {move} n'est pas valide !")
+                    except Exception as e:
+                        print(f"[RAW IA SERVER ERROR] Erreur lors de l'application du coup : {e}")
+                
+                print(f"[RAW IA SERVER] Client (Blanc) a joué : {move}")
+                self.print_board()
+                
+                # Plus besoin d'acquitter
+                # self.send_to_client(client_sock, "-1")
+                
+                # À notre tour de jouer
+                print("[RAW IA SERVER] Au tour de l'IA Serveur...")
+                threading.Timer(1.0, lambda: self.make_server_ai_move(client_sock)).start()
                     
-                    # Acquitter le coup
-                    self.send_to_client(client_sock, "-1")
-                    
-                    # À notre tour de jouer
-                    print("[RAW IA SERVER] Au tour de l'IA Serveur...")
-                    threading.Timer(1.0, lambda: self.make_server_ai_move(client_sock)).start()
-                    
-                except Exception as e:
-                    print(f"[RAW IA SERVER ERROR] Erreur de décodage : {e}")
-                    self.send_to_client(client_sock, "-5")
             else:
                 print(f"[RAW IA SERVER ERROR] Format de message invalide pour le code 1")
                 self.send_to_client(client_sock, "-5")
+    
+        elif code == 2:  # Game end reçu du client
+            if len(args) >= 1:
+                winner = args[0]
+                print(f"[RAW IA SERVER] Fin de partie reçue du client - Gagnant: {winner}")
+                # Acquitter selon le protocole
+                self.send_to_client(client_sock, "-1")
                 
         elif code == -1:  # OK du client
             print("[RAW IA SERVER] Acquittement reçu du client")
@@ -2305,6 +2634,14 @@ class RawSocketAIServer:
             
             print(f"[RAW IA SERVER DEBUG] Coups valides trouvés (basique) : {len(valid_moves_basic)}")
             
+            # Vérifier si la partie est finie avant de jouer
+            winner = self.check_game_end()
+            if winner is not None:
+                print(f"[RAW IA SERVER] Fin de partie détectée - Gagnant: {winner}")
+                if client_sock:
+                    self.send_to_client(client_sock, f'2|{winner}')
+                return
+            
             # L'IA serveur joue toujours en noir
             best_move = self.ai.get_move(self.board, 'black')
             print(f"[RAW IA SERVER DEBUG] Meilleur coup de l'IA : {best_move}")
@@ -2318,12 +2655,19 @@ class RawSocketAIServer:
                 self.board = self.ai.make_move_on_board_cloned(self.board, row, col, 'black')
                 self.print_board()
                 
-                # Envoyer le coup au client s'il existe
+                # Envoyer le coup au client sans JSON
                 if client_sock:
-                    board_json = json.dumps(self.board)
-                    message = f'1|{move_notation}|B|{board_json}'
+                    message = f'1|{move_notation}|B'
                     print(f"[RAW IA SERVER DEBUG] Envoi du message : {message}")
                     self.send_to_client(client_sock, message)
+                
+                # Vérifier si la partie est finie après notre coup
+                winner = self.check_game_end()
+                if winner is not None:
+                    print(f"[RAW IA SERVER] Fin de partie après notre coup - Gagnant: {winner}")
+                    if client_sock:
+                        self.send_to_client(client_sock, f'2|{winner}')
+                    return
                 
             elif valid_moves_basic:
                 # Si l'IA n'a pas trouvé de coup mais qu'il y en a, utiliser un coup aléatoire
@@ -2342,17 +2686,31 @@ class RawSocketAIServer:
                 self.print_board()
                 
                 if client_sock:
-                    board_json = json.dumps(self.board)
-                    message = f'1|{move_notation}|B|{board_json}'
+                    message = f'1|{move_notation}|B'
                     print(f"[RAW IA SERVER DEBUG] Envoi du coup de secours : {message}")
                     self.send_to_client(client_sock, message)
+                
+                # Vérifier si la partie est finie après notre coup
+                winner = self.check_game_end()
+                if winner is not None:
+                    print(f"[RAW IA SERVER] Fin de partie après notre coup de secours - Gagnant: {winner}")
+                    if client_sock:
+                        self.send_to_client(client_sock, f'2|{winner}')
+                    return
             else:
                 print("[RAW IA SERVER] Aucun coup possible pour l'IA Serveur")
                 if client_sock:
-                    board_json = json.dumps(self.board)
-                    message = f'1|NONE|B|{board_json}'
+                    message = f'1|NONE|B'
                     print(f"[RAW IA SERVER DEBUG] Envoi du passage : {message}")
                     self.send_to_client(client_sock, message)
+                
+                # Vérifier si la partie est finie après notre passage
+                winner = self.check_game_end()
+                if winner is not None:
+                    print(f"[RAW IA SERVER] Fin de partie après passage - Gagnant: {winner}")
+                    if client_sock:
+                        self.send_to_client(client_sock, f'2|{winner}')
+                    return
                     
         except Exception as e:
             print(f"[RAW IA SERVER ERROR] Erreur IA : {e}")
@@ -2364,7 +2722,9 @@ class RawSocketAIServer:
     def send_to_client(self, client_sock, message):
         """Envoie un message au client"""
         try:
-            client_sock.send((message + '\n').encode('utf-8'))
+            # S'assurer qu'il n'y a qu'un seul \n à la fin
+            clean_message = message.strip() + '\n'
+            client_sock.send(clean_message.encode('utf-8'))
             print(f"[RAW IA SERVER] Envoyé : {message}")
         except Exception as e:
             print(f"[RAW IA SERVER ERROR] Impossible d'envoyer : {e}")
