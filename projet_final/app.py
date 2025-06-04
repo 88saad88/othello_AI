@@ -7,6 +7,9 @@ import time
 import argparse
 import socketio as client_socketio
 import threading
+import socket
+import random
+import math
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 app.config['SECRET_KEY'] = 'secret!'
@@ -825,6 +828,509 @@ def run_console_client(server_ip, server_port):
     client = ConsoleClient(server_ip, server_port)
     client.run()
 
+# AI Classes translated from JavaScript ai.js
+class Zobrist:
+    def __init__(self):
+        # Pre-compute random numbers for better performance
+        self.table = [[[random.randint(0, 0xFFFFFFFF) for _ in range(2)] for _ in range(8)] for _ in range(8)]
+        # Cache for hash updates
+        self.hash_cache = {}
+
+    def hash_board(self, board):
+        hash_value = 0
+        for r in range(8):
+            for c in range(8):
+                if board[r][c] == 'black':
+                    hash_value ^= self.table[r][c][0]
+                elif board[r][c] == 'white':
+                    hash_value ^= self.table[r][c][1]
+        return hash_value & 0xFFFFFFFF
+
+    def update_hash(self, hash_value, row, col, old_value, new_value):
+        key = (hash_value, row, col, old_value, new_value)
+        if key in self.hash_cache:
+            return self.hash_cache[key]
+        
+        new_hash = hash_value
+        if old_value == 'black':
+            new_hash ^= self.table[row][col][0]
+        elif old_value == 'white':
+            new_hash ^= self.table[row][col][1]
+        
+        if new_value == 'black':
+            new_hash ^= self.table[row][col][0]
+        elif new_value == 'white':
+            new_hash ^= self.table[row][col][1]
+        
+        self.hash_cache[key] = new_hash & 0xFFFFFFFF
+        return new_hash & 0xFFFFFFFF
+
+class TranspositionTable:
+    def __init__(self):
+        self.table = {}
+        self.max_size = 1000000  # Limit table size to prevent memory issues
+
+    def get(self, hash_value, depth, alpha, beta):
+        entry = self.table.get(hash_value)
+        if not entry or entry['depth'] < depth:
+            return None
+
+        if entry['flag'] == 'EXACT':
+            return entry['score']
+        if entry['flag'] == 'LOWERBOUND' and entry['score'] > alpha:
+            alpha = entry['score']
+        if entry['flag'] == 'UPPERBOUND' and entry['score'] < beta:
+            beta = entry['score']
+
+        if alpha >= beta:
+            return entry['score']
+        return None
+
+    def set(self, hash_value, score, depth, flag):
+        # Implement LRU-like behavior
+        if len(self.table) >= self.max_size:
+            # Remove oldest entry
+            first_key = next(iter(self.table))
+            del self.table[first_key]
+        self.table[hash_value] = {'score': score, 'depth': depth, 'flag': flag}
+
+class EnhancedAI:
+    def __init__(self):
+        # Strategic weights for different game phases
+        self.weights = {
+            'corner': 80,    # Reduced from 100
+            'edge': 15,      # Reduced from 20
+            'mobility': 8,   # Reduced from 10
+            'stability': 10, # Reduced from 15
+            'parity': 3      # Reduced from 5
+        }
+        # Add known openings
+        self.openings = {
+            'initial': [(2, 3), (3, 2), (5, 4), (4, 5)],
+            'corner_attack': [
+                (0, 2), (2, 0), (5, 0), (7, 2),
+                (0, 5), (2, 7), (5, 7), (7, 5)
+            ],
+            'edge_control': [
+                (0, 3), (0, 4), (3, 0), (4, 0),
+                (3, 7), (4, 7), (7, 3), (7, 4)
+            ]
+        }
+
+    def is_opening(self, board):
+        piece_count = sum(1 for row in board for cell in row if cell is not None)
+        return piece_count <= 10
+
+    def get_opening_move(self, board, color):
+        moves = self.get_valid_moves_for_board(board, color)
+        if not moves:
+            return None
+
+        # Prioritize corners
+        for move in moves:
+            if self.is_corner(move):
+                return move
+
+        # Then corner attacks
+        for move in moves:
+            if move in self.openings['corner_attack']:
+                return move
+
+        # Then edge control
+        for move in moves:
+            if move in self.openings['edge_control']:
+                return move
+
+        # Finally standard openings
+        for move in moves:
+            if move in self.openings['initial']:
+                return move
+
+        return moves[0]
+
+    def is_corner(self, move):
+        return (move[0] == 0 or move[0] == 7) and (move[1] == 0 or move[1] == 7)
+
+    def is_edge(self, move):
+        return move[0] == 0 or move[0] == 7 or move[1] == 0 or move[1] == 7
+
+    def get_move(self, board, color):
+        tt = TranspositionTable()
+        zobrist = Zobrist()
+
+        # Check if we're in opening phase
+        if self.is_opening(board):
+            move = self.get_opening_move(board, color)
+            if move:
+                return move
+
+        moves = self.get_valid_moves_for_board(board, color)
+        if not moves:
+            return None
+
+        # Adaptive depth based on game state
+        piece_count = sum(1 for row in board for cell in row if cell is not None)
+        mobility = len(moves)
+        max_depth = 4  # Reduced from 6
+        
+        # Increase depth in endgame or when few moves available
+        if piece_count > 50:
+            max_depth = 6  # Reduced from 8
+        elif mobility <= 5:
+            max_depth = 5  # Reduced from 7
+
+        # Sort moves by evaluation for better alpha-beta pruning
+        sorted_moves = self.sort_moves(moves, board, color)
+        
+        best_move = None
+        best_score = float('-inf')
+
+        for move in sorted_moves:
+            new_board = self.make_move_on_board_cloned(board, move[0], move[1], color)
+            hash_value = zobrist.hash_board(new_board)
+            score = -self.minimax_with_tt(new_board, max_depth - 1, float('-inf'), float('inf'), 
+                                         self.get_opponent(color), tt, zobrist, hash_value)
+
+            if score > best_score:
+                best_score = score
+                best_move = move
+
+        return best_move
+
+    def get_pieces_to_flip_for_board(self, board, row, col, player):
+        pieces_to_flip = []
+        directions = [
+            (-1, -1), (-1, 0), (-1, 1),
+            (0, -1),           (0, 1),
+            (1, -1),  (1, 0),  (1, 1)
+        ]
+        for dx, dy in directions:
+            x = row + dx
+            y = col + dy
+            temp_pieces = []
+            found_opponent = False
+            while 0 <= x < 8 and 0 <= y < 8:
+                if board[x][y] is None:
+                    break
+                if board[x][y] == player:
+                    if found_opponent:
+                        pieces_to_flip.extend(temp_pieces)
+                    break
+                found_opponent = True
+                temp_pieces.append((x, y))
+                x += dx
+                y += dy
+        return pieces_to_flip
+
+    def make_move_on_board_cloned(self, board, row, col, player):
+        new_board = [row[:] for row in board]
+        pieces_to_flip = self.get_pieces_to_flip_for_board(board, row, col, player)
+        new_board[row][col] = player
+        for r, c in pieces_to_flip:
+            new_board[r][c] = player
+        return new_board
+
+    def sort_moves(self, moves, board, player):
+        scored_moves = []
+        for move in moves:
+            score = self.quick_evaluate_move(move, board, player)
+            scored_moves.append((move, score))
+        scored_moves.sort(key=lambda x: x[1], reverse=True)
+        return [move for move, score in scored_moves]
+
+    def quick_evaluate_move(self, move, board, player):
+        score = 0
+        row, col = move
+        
+        # Corner bonus (100 points)
+        if self.is_corner(move):
+            score += 100
+        # Edge bonus (20 points)
+        elif self.is_edge(move):
+            score += 20
+        
+        # Mobility bonus (number of flips)
+        pieces_to_flip = self.get_pieces_to_flip_for_board(board, row, col, player)
+        score += len(pieces_to_flip)
+        
+        return score
+
+    def minimax_with_tt(self, board, depth, alpha, beta, player, tt, zobrist, hash_value):
+        if depth == 0:
+            return self.evaluate_board_advanced(board, player)
+
+        cached = tt.get(hash_value, depth, alpha, beta)
+        if cached is not None:
+            return cached
+
+        valid_moves = self.get_valid_moves_for_board(board, player)
+        if not valid_moves:
+            opp_moves = self.get_valid_moves_for_board(board, self.get_opponent(player))
+            if not opp_moves:
+                return self.evaluate_board_advanced(board, player)
+            return -self.minimax_with_tt(board, depth - 1, -beta, -alpha, self.get_opponent(player), tt, zobrist, hash_value)
+
+        # Sort moves for better alpha-beta pruning
+        sorted_moves = self.sort_moves(valid_moves, board, player)
+        
+        value = float('-inf')
+        flag = 'UPPERBOUND'
+
+        for move in sorted_moves:
+            new_board = self.make_move_on_board_cloned(board, move[0], move[1], player)
+            new_hash = zobrist.update_hash(hash_value, move[0], move[1], None, player)
+            score = -self.minimax_with_tt(new_board, depth - 1, -beta, -alpha, self.get_opponent(player), tt, zobrist, new_hash)
+
+            value = max(value, score)
+            if value > alpha:
+                alpha = value
+                flag = 'EXACT'
+            if alpha >= beta:
+                flag = 'LOWERBOUND'
+                break
+
+        tt.set(hash_value, value, depth, flag)
+        return value
+
+    def evaluate_board_advanced(self, board, player):
+        weights = self.get_dynamic_weights(board)
+        score = 0
+
+        # Position evaluation with dynamic weights
+        for r in range(8):
+            for c in range(8):
+                cell = board[r][c]
+                if cell == player:
+                    score += weights[r][c]
+                elif cell == self.get_opponent(player):
+                    score -= weights[r][c]
+
+        # Add strategic evaluations
+        score += self.evaluate_corners(board, player) * self.weights['corner']
+        score += self.evaluate_edges(board, player) * self.weights['edge']
+        score += self.evaluate_mobility(board, player) * self.weights['mobility']
+        score += self.evaluate_stability(board, player) * self.weights['stability']
+        score += self.evaluate_parity(board, player) * self.weights['parity']
+
+        return score
+
+    def evaluate_corners(self, board, player):
+        corners = [(0,0), (0,7), (7,0), (7,7)]
+        score = 0
+        
+        for r, c in corners:
+            if board[r][c] == player:
+                score += 1
+                # Bonus for controlling adjacent edges
+                score += self.evaluate_corner_adjacent_edges(board, r, c, player) * 0.5
+            elif board[r][c] == self.get_opponent(player):
+                score -= 1
+        
+        return score
+
+    def evaluate_corner_adjacent_edges(self, board, corner_row, corner_col, player):
+        score = 0
+        opponent = self.get_opponent(player)
+        
+        # Check horizontal edge
+        for c in range(1, 7):
+            if corner_row == 0:
+                if board[0][c] == player:
+                    score += 1
+                elif board[0][c] == opponent:
+                    score -= 1
+            else:
+                if board[7][c] == player:
+                    score += 1
+                elif board[7][c] == opponent:
+                    score -= 1
+        
+        # Check vertical edge
+        for r in range(1, 7):
+            if corner_col == 0:
+                if board[r][0] == player:
+                    score += 1
+                elif board[r][0] == opponent:
+                    score -= 1
+            else:
+                if board[r][7] == player:
+                    score += 1
+                elif board[r][7] == opponent:
+                    score -= 1
+        
+        return score
+
+    def evaluate_edges(self, board, player):
+        score = 0
+        opponent = self.get_opponent(player)
+        
+        # Evaluate all edges except corners
+        for i in range(1, 7):
+            # Top edge
+            if board[0][i] == player:
+                score += 1
+            elif board[0][i] == opponent:
+                score -= 1
+            
+            # Bottom edge
+            if board[7][i] == player:
+                score += 1
+            elif board[7][i] == opponent:
+                score -= 1
+            
+            # Left edge
+            if board[i][0] == player:
+                score += 1
+            elif board[i][0] == opponent:
+                score -= 1
+            
+            # Right edge
+            if board[i][7] == player:
+                score += 1
+            elif board[i][7] == opponent:
+                score -= 1
+        
+        return score
+
+    def evaluate_mobility(self, board, player):
+        my_moves = len(self.get_valid_moves_for_board(board, player))
+        opp_moves = len(self.get_valid_moves_for_board(board, self.get_opponent(player)))
+        
+        # Bonus for having more moves than opponent
+        score = my_moves - opp_moves
+        
+        # Penalty for moves that give opponent corner access
+        score -= self.count_dangerous_moves(board, player) * 2
+        
+        return score
+
+    def count_dangerous_moves(self, board, player):
+        dangerous_count = 0
+        moves = self.get_valid_moves_for_board(board, player)
+        corners = [(0,0), (0,7), (7,0), (7,7)]
+        
+        for move in moves:
+            for corner_row, corner_col in corners:
+                if self.is_dangerous_move(board, move, corner_row, corner_col):
+                    dangerous_count += 1
+                    break
+        
+        return dangerous_count
+
+    def is_dangerous_move(self, board, move, corner_row, corner_col):
+        # Check if move is adjacent to corner
+        row_diff = abs(move[0] - corner_row)
+        col_diff = abs(move[1] - corner_col)
+        
+        if row_diff <= 1 and col_diff <= 1:
+            # Check if corner is empty
+            if board[corner_row][corner_col] is None:
+                return True
+        
+        return False
+
+    def evaluate_stability(self, board, player):
+        stability = 0
+        opponent = self.get_opponent(player)
+        
+        # Check for stable discs (can't be flipped)
+        for r in range(8):
+            for c in range(8):
+                if board[r][c] == player:
+                    if self.is_stable_disc(board, r, c, player):
+                        stability += 1
+                elif board[r][c] == opponent:
+                    if self.is_stable_disc(board, r, c, opponent):
+                        stability -= 1
+        
+        return stability
+
+    def is_stable_disc(self, board, row, col, player):
+        # A disc is stable if it's connected to a corner or edge
+        # and all adjacent discs in that direction are of the same color
+        directions = [
+            (-1, -1), (-1, 0), (-1, 1),
+            (0, -1),           (0, 1),
+            (1, -1),  (1, 0),  (1, 1)
+        ]
+        
+        for dx, dy in directions:
+            x = row + dx
+            y = col + dy
+            is_stable_in_direction = True
+            
+            while 0 <= x < 8 and 0 <= y < 8:
+                if board[x][y] != player:
+                    is_stable_in_direction = False
+                    break
+                x += dx
+                y += dy
+            
+            if is_stable_in_direction:
+                return True
+        
+        return False
+
+    def evaluate_parity(self, board, player):
+        total_discs = sum(1 for row in board for cell in row if cell is not None)
+        my_discs = sum(1 for row in board for cell in row if cell == player)
+        opp_discs = sum(1 for row in board for cell in row if cell == self.get_opponent(player))
+        
+        # In endgame, having more discs is better
+        if total_discs > 50:
+            return my_discs - opp_discs
+        
+        # In early/mid game, having fewer discs can be advantageous
+        # as it often means better mobility
+        return opp_discs - my_discs
+
+    def get_opponent(self, player):
+        return 'white' if player == 'black' else 'black'
+
+    def get_dynamic_weights(self, board):
+        # Opening game weights (simplified)
+        opening = [
+            [80, -15, 8, 4, 4, 8, -15, 80],
+            [-15, -40, -2, -2, -2, -2, -40, -15],
+            [8, -2, 1, 1, 1, 1, -2, 8],
+            [4, -2, 1, 1, 1, 1, -2, 4],
+            [4, -2, 1, 1, 1, 1, -2, 4],
+            [8, -2, 1, 1, 1, 1, -2, 8],
+            [-15, -40, -2, -2, -2, -2, -40, -15],
+            [80, -15, 8, 4, 4, 8, -15, 80]
+        ]
+
+        # Endgame weights (simplified)
+        endgame = [
+            [100, -20, 10, 5, 5, 10, -20, 100],
+            [-20, -50, -3, -3, -3, -3, -50, -20],
+            [10, -3, 2, 2, 2, 2, -3, 10],
+            [5, -3, 2, 2, 2, 2, -3, 5],
+            [5, -3, 2, 2, 2, 2, -3, 5],
+            [10, -3, 2, 2, 2, 2, -3, 10],
+            [-20, -50, -3, -3, -3, -3, -50, -20],
+            [100, -20, 10, 5, 5, 10, -20, 100]
+        ]
+
+        # Interpolate between opening and endgame based on piece count
+        count = sum(1 for row in board for cell in row if cell is not None)
+        alpha = max(0, min(1, (count - 20) / (58 - 20)))
+        
+        weights = []
+        for r in range(8):
+            weights.append([])
+            for c in range(8):
+                weights[r].append(opening[r][c] * (1 - alpha) + endgame[r][c] * alpha)
+        return weights
+
+    def get_valid_moves_for_board(self, board, player):
+        moves = []
+        for r in range(8):
+            for c in range(8):
+                if board[r][c] is None and len(self.get_pieces_to_flip_for_board(board, r, c, player)) > 0:
+                    moves.append((r, c))
+        return moves
+
 class AIConsoleClient:
     """Client IA pour le mode console"""
     def __init__(self, server_ip, server_port):
@@ -836,6 +1342,9 @@ class AIConsoleClient:
         self.current_player = None
         self.my_turn = False
         self.game_active = False
+        
+        # Initialize the Enhanced AI
+        self.ai = EnhancedAI()
         
         # Gestionnaires d'événements
         self.setup_handlers()
@@ -904,7 +1413,10 @@ class AIConsoleClient:
                     
                     # C'est maintenant notre tour
                     self.my_turn = True
+                    self.game_active = True  # S'assurer que le jeu est actif
                     self.current_player = 'white' if player == 'B' else 'black'
+                    
+                    print(f"[IA DEBUG] game_active: {self.game_active}, my_turn: {self.my_turn}")
                     
                     # Envoyer OK
                     try:
@@ -913,6 +1425,7 @@ class AIConsoleClient:
                         print(f"[IA ERREUR] Impossible d'envoyer OK : {e}")
                     
                     # L'IA joue après un délai
+                    print("[IA] Planification du coup dans 1 seconde...")
                     threading.Timer(1.0, self.make_ai_move).start()
                     
                 except:
@@ -994,7 +1507,10 @@ class AIConsoleClient:
     
     def make_ai_move(self):
         """L'IA fait un coup"""
+        print(f"[IA DEBUG] make_ai_move appelé - my_turn: {self.my_turn}, game_active: {self.game_active}")
+        
         if not self.my_turn or not self.game_active:
+            print(f"[IA DEBUG] Sortie early - my_turn: {self.my_turn}, game_active: {self.game_active}")
             return
             
         if not self.sio.connected:
@@ -1006,28 +1522,36 @@ class AIConsoleClient:
         
         print(f"[IA] Réflexion en cours ({my_color})...")
         
-        # Trouver les coups valides
-        valid_moves = []
-        for row in range(8):
-            for col in range(8):
-                if is_valid_move(self.board, row, col, my_color):
-                    move_notation = chr(65 + col) + str(row + 1)
-                    valid_moves.append(move_notation)
-        
         try:
-            if valid_moves:
-                # L'IA choisit un coup aléatoire (simple)
-                import random
-                chosen_move = random.choice(valid_moves)
-                print(f"[IA] Coup choisi : {chosen_move}")
-                self.sio.emit('message', f'1|{chosen_move}|{my_color_protocol}')
+            # Use Enhanced AI to get the best move
+            best_move = self.ai.get_move(self.board, my_color)
+            
+            if best_move:
+                row, col = best_move
+                move_notation = chr(65 + col) + str(row + 1)
+                print(f"[IA] Coup choisi par l'IA avancée : {move_notation} (évaluation stratégique)")
+                self.sio.emit('message', f'1|{move_notation}|{my_color_protocol}')
             else:
                 # Pas de coup possible, passer
                 print(f"[IA] Aucun coup possible, passage du tour")
                 self.sio.emit('message', f'1|NONE|{my_color_protocol}')
         except Exception as e:
-            print(f"[IA ERREUR] Impossible d'envoyer le coup : {e}")
-            return
+            print(f"[IA ERREUR] Erreur dans l'IA avancée : {e}")
+            # Fallback to random move if AI fails
+            valid_moves = []
+            for row in range(8):
+                for col in range(8):
+                    if is_valid_move(self.board, row, col, my_color):
+                        move_notation = chr(65 + col) + str(row + 1)
+                        valid_moves.append(move_notation)
+            
+            if valid_moves:
+                chosen_move = random.choice(valid_moves)
+                print(f"[IA] Coup de secours aléatoire : {chosen_move}")
+                self.sio.emit('message', f'1|{chosen_move}|{my_color_protocol}')
+            else:
+                print(f"[IA] Aucun coup possible, passage du tour")
+                self.sio.emit('message', f'1|NONE|{my_color_protocol}')
         
         self.my_turn = False
     
@@ -1116,6 +1640,236 @@ def run_ai_server_console(port):
     server = AIServerConsole(port)
     server.run()
 
+class RawSocketServer:
+    """Serveur utilisant des sockets TCP bruts"""
+    def __init__(self, port):
+        self.port = port
+        self.socket = None
+        self.clients = {}
+        self.game_state = {
+            'board': initial_board(),
+            'current_player': 'black',
+            'players': {}
+        }
+        
+    def start_server(self):
+        """Démarre le serveur TCP"""
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.bind(('0.0.0.0', self.port))
+        self.socket.listen(2)
+        print(f"[RAW SERVER] Serveur TCP démarré sur port {self.port}")
+        print(f"[RAW SERVER] Attente des connexions clients...")
+        
+        while len(self.clients) < 2:
+            try:
+                client_sock, addr = self.socket.accept()
+                print(f"[RAW SERVER] Nouvelle connexion : {addr}")
+                
+                # Assigner un rôle
+                role = 'P1' if len(self.clients) == 0 else 'P2'
+                self.clients[client_sock] = {
+                    'role': role,
+                    'addr': addr,
+                    'connected_at': time.time()
+                }
+                
+                print(f"[RAW SERVER] Client {addr} assigné au rôle {role}")
+                
+                # Démarrer un thread pour gérer ce client
+                client_thread = threading.Thread(
+                    target=self.handle_client, 
+                    args=(client_sock,), 
+                    daemon=True
+                )
+                client_thread.start()
+                
+                # Si 2 joueurs connectés, notifier
+                if len(self.clients) == 2:
+                    self.notify_game_ready()
+                    
+            except Exception as e:
+                print(f"[RAW SERVER ERROR] Erreur d'acceptation : {e}")
+                break
+    
+    def handle_client(self, client_sock):
+        """Gère les messages d'un client"""
+        try:
+            while True:
+                data = client_sock.recv(1024).decode('utf-8').strip()
+                if not data:
+                    break
+                    
+                print(f"[RAW SERVER] Reçu de {self.clients[client_sock]['addr']}: {data}")
+                self.process_message(client_sock, data)
+                
+        except Exception as e:
+            print(f"[RAW SERVER ERROR] Erreur client {self.clients[client_sock]['addr']}: {e}")
+        finally:
+            self.disconnect_client(client_sock)
+    
+    def process_message(self, client_sock, message):
+        """Traite un message reçu d'un client"""
+        parts = message.split('|')
+        try:
+            code = int(parts[0])
+            args = parts[1:] if len(parts) > 1 else []
+        except:
+            self.send_to_client(client_sock, "-5")  # Message misunderstood
+            return
+            
+        client_info = self.clients[client_sock]
+        
+        if code == 0:  # Game initiation
+            if client_info['role'] == 'P2':
+                print("[RAW SERVER] Partie initiée par P2")
+                # Envoyer à P1
+                p1_sock = self.get_client_by_role('P1')
+                if p1_sock:
+                    self.send_to_client(p1_sock, "0")
+                self.send_to_client(client_sock, "-1")  # OK
+            else:
+                self.send_to_client(client_sock, "-5")  # Invalid
+                
+        elif code == 1:  # Move
+            if len(args) >= 2:
+                move = args[0]
+                player_color = args[1]
+                
+                # Traiter le coup (version simplifiée)
+                other_client = self.get_other_client(client_sock)
+                if other_client:
+                    # Transmettre le coup à l'autre joueur
+                    board_json = json.dumps(self.game_state['board'])
+                    message = f"1|{move}|{player_color}|{board_json}"
+                    self.send_to_client(other_client, message)
+                    
+                self.send_to_client(client_sock, "-1")  # OK
+            else:
+                self.send_to_client(client_sock, "-5")  # Invalid format
+                
+        # Autres codes à implémenter selon les besoins...
+    
+    def send_to_client(self, client_sock, message):
+        """Envoie un message à un client"""
+        try:
+            client_sock.send((message + '\n').encode('utf-8'))
+            print(f"[RAW SERVER] Envoyé à {self.clients[client_sock]['addr']}: {message}")
+        except Exception as e:
+            print(f"[RAW SERVER ERROR] Impossible d'envoyer à {self.clients[client_sock]['addr']}: {e}")
+    
+    def get_client_by_role(self, role):
+        """Trouve un client par son rôle"""
+        for sock, info in self.clients.items():
+            if info['role'] == role:
+                return sock
+        return None
+    
+    def get_other_client(self, client_sock):
+        """Trouve l'autre client"""
+        for sock in self.clients:
+            if sock != client_sock:
+                return sock
+        return None
+    
+    def notify_game_ready(self):
+        """Notifie que la partie peut commencer"""
+        print("[RAW SERVER] Deux joueurs connectés - Partie prête")
+        # Logique de notification si nécessaire
+    
+    def disconnect_client(self, client_sock):
+        """Déconnecte un client"""
+        if client_sock in self.clients:
+            addr = self.clients[client_sock]['addr']
+            print(f"[RAW SERVER] Client {addr} déconnecté")
+            del self.clients[client_sock]
+            client_sock.close()
+
+class RawSocketClient:
+    """Client utilisant des sockets TCP bruts"""
+    def __init__(self, server_ip, server_port):
+        self.server_ip = server_ip
+        self.server_port = server_port
+        self.socket = None
+        self.connected = False
+        
+    def connect_to_server(self):
+        """Se connecte au serveur TCP"""
+        try:
+            self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            self.socket.connect((self.server_ip, self.server_port))
+            self.connected = True
+            print(f"[RAW CLIENT] Connecté à {self.server_ip}:{self.server_port}")
+            return True
+        except Exception as e:
+            print(f"[RAW CLIENT ERROR] Connexion échouée : {e}")
+            return False
+    
+    def send_message(self, message):
+        """Envoie un message au serveur"""
+        if self.connected:
+            try:
+                self.socket.send((message + '\n').encode('utf-8'))
+                print(f"[RAW CLIENT] Envoyé : {message}")
+            except Exception as e:
+                print(f"[RAW CLIENT ERROR] Envoi échoué : {e}")
+                self.connected = False
+    
+    def receive_message(self):
+        """Reçoit un message du serveur"""
+        if self.connected:
+            try:
+                data = self.socket.recv(1024).decode('utf-8').strip()
+                if data:
+                    print(f"[RAW CLIENT] Reçu : {data}")
+                    return data
+            except Exception as e:
+                print(f"[RAW CLIENT ERROR] Réception échouée : {e}")
+                self.connected = False
+        return None
+    
+    def run_interactive(self):
+        """Mode interactif pour tester"""
+        if not self.connect_to_server():
+            return
+            
+        print("\n=== CLIENT RAW SOCKET OTHELLO ===")
+        print("Commandes : 0 (init), 1|D3|B (move), quit")
+        
+        # Thread pour recevoir les messages
+        def receive_loop():
+            while self.connected:
+                msg = self.receive_message()
+                if not msg:
+                    break
+        
+        recv_thread = threading.Thread(target=receive_loop, daemon=True)
+        recv_thread.start()
+        
+        # Boucle interactive
+        while self.connected:
+            try:
+                cmd = input("> ").strip()
+                if cmd == 'quit':
+                    break
+                elif cmd:
+                    self.send_message(cmd)
+            except KeyboardInterrupt:
+                break
+        
+        self.socket.close()
+        print("[RAW CLIENT] Déconnexion")
+
+def run_raw_socket_server(port):
+    """Lance le serveur raw socket"""
+    server = RawSocketServer(port)
+    server.start_server()
+
+def run_raw_socket_client(server_ip, server_port):
+    """Lance le client raw socket"""
+    client = RawSocketClient(server_ip, server_port)
+    client.run_interactive()
+
 def main():
     parser = argparse.ArgumentParser(description='Othello Game Server/Client')
     parser.add_argument('--mode', choices=['server', 'client'], help='Run as server or client')
@@ -1124,6 +1878,7 @@ def main():
     parser.add_argument('--client-port', type=int, help='Port for client web interface (default: server-port + 1)')
     parser.add_argument('--ai-vs-ai', action='store_true', help='Enable AI vs AI mode')
     parser.add_argument('--no-web', action='store_true', help='Console mode without web interface')
+    parser.add_argument('--raw-socket', action='store_true', help='Use raw TCP sockets instead of SocketIO')
     
     args = parser.parse_args()
     
@@ -1138,6 +1893,19 @@ def main():
     
     # Mode console sans interface web
     if args.no_web:
+        if args.raw_socket:
+            # Mode raw sockets TCP
+            if args.mode == 'server':
+                print(f"[RAW SERVER] Mode serveur TCP sur port {args.port}")
+                print(f"[RAW SERVER] Compatible avec tous les clients utilisant des sockets TCP")
+                run_raw_socket_server(args.port)
+            elif args.mode == 'client':
+                print(f"[RAW CLIENT] Mode client TCP")
+                print(f"[RAW CLIENT] Connexion au serveur {args.ip}:{args.port}")
+                run_raw_socket_client(args.ip, args.port)
+            return
+            
+        # Mode SocketIO (comportement original)
         if args.mode == 'server':
             if args.ai_vs_ai:
                 print(f"[SERVER AI] Mode serveur IA vs IA sur port {args.port}")
