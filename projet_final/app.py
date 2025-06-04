@@ -5,6 +5,8 @@ from audio import obtenir_coordonnees
 import numpy as np
 import time
 import argparse
+import socketio as client_socketio
+import threading
 
 app = Flask(__name__, template_folder='templates', static_folder='static')
 app.config['SECRET_KEY'] = 'secret!'
@@ -578,6 +580,235 @@ def get_flips(board, row, col, color):
             y += dy
     return flips
 
+class ConsoleClient:
+    def __init__(self, server_ip, server_port):
+        self.server_ip = server_ip
+        self.server_port = server_port
+        self.sio = client_socketio.Client()
+        self.role = None
+        self.board = None
+        self.current_player = None
+        self.my_turn = False
+        self.game_active = False
+        
+        # Gestionnaires d'événements
+        self.setup_handlers()
+    
+    def setup_handlers(self):
+        @self.sio.event
+        def connect():
+            print(f"[CONNEXION] Connecté au serveur {self.server_ip}:{self.server_port}")
+        
+        @self.sio.event
+        def disconnect():
+            print("[CONNEXION] Déconnecté du serveur")
+            self.game_active = False
+        
+        @self.sio.event
+        def role_assigned(data):
+            self.role = data['role']
+            role_name = "Noir (P1)" if self.role == 'P1' else "Blanc (P2)"
+            print(f"[JEU] Rôle assigné : {role_name}")
+            
+        @self.sio.event
+        def game_ready(data):
+            print(f"[JEU] {data['message']}")
+            if self.role == 'P2':
+                print("[JEU] Vous pouvez initier la partie avec la commande 'init'")
+                
+        @self.sio.event
+        def message(raw_message):
+            self.handle_game_message(raw_message)
+    
+    def handle_game_message(self, raw_message):
+        """Gère les messages du protocole de jeu"""
+        print(f"[PROTOCOLE] Reçu: {raw_message}")
+        
+        parts = raw_message.split('|')
+        try:
+            code = int(parts[0])
+            args = parts[1:] if len(parts) > 1 else []
+        except:
+            print("[ERREUR] Message invalide reçu")
+            return
+            
+        if code == 0:  # Game initiated
+            print("[JEU] Partie initiée ! À vous de jouer (Noir)")
+            self.game_active = True
+            self.my_turn = True
+            self.current_player = 'black'
+            self.board = initial_board()
+            self.print_board()
+            self.show_help()
+            
+        elif code == 1:  # Move received
+            if len(args) >= 3:
+                move = args[0]
+                player = args[1]
+                board_json = args[2]
+                
+                try:
+                    self.board = json.loads(board_json)
+                    player_name = "Noir" if player == 'B' else "Blanc"
+                    print(f"[JEU] {player_name} a joué : {move}")
+                    self.print_board()
+                    
+                    # C'est maintenant notre tour
+                    self.my_turn = True
+                    self.current_player = 'white' if player == 'B' else 'black'
+                    print("[JEU] À votre tour !")
+                    
+                    # Envoyer OK
+                    self.sio.emit('message', '-1')
+                    
+                except:
+                    print("[ERREUR] Impossible de décoder le plateau")
+                    
+        elif code == 2:  # Game end
+            if len(args) >= 1:
+                winner = args[0]
+                if winner == 'B':
+                    print("[JEU] Fin de partie - Les noirs ont gagné !")
+                elif winner == 'W':
+                    print("[JEU] Fin de partie - Les blancs ont gagné !")
+                else:
+                    print("[JEU] Fin de partie - Match nul !")
+                    
+                self.game_active = False
+                self.my_turn = False
+                
+                # Envoyer OK
+                self.sio.emit('message', '-1')
+                
+        elif code == 3:  # Opponent resigned
+            print("[JEU] Votre adversaire a abandonné - Vous avez gagné !")
+            self.game_active = False
+            self.my_turn = False
+            # Envoyer OK
+            self.sio.emit('message', '-1')
+            
+        elif code == -1:  # OK acknowledgment
+            print("[PROTOCOLE] Message acquitté")
+            
+        elif code == -3:  # Illegal move
+            print("[ERREUR] Coup illégal ! Essayez à nouveau.")
+            
+        elif code == -5:  # Message misunderstood
+            print("[ERREUR] Message mal compris par le serveur")
+            
+        else:
+            print(f"[PROTOCOLE] Code non géré : {code}")
+    
+    def print_board(self):
+        """Affiche le plateau de jeu"""
+        if not self.board:
+            return
+            
+        print("\n   A B C D E F G H")
+        for i, row in enumerate(self.board):
+            line = f"{i+1}  "
+            for cell in row:
+                if cell == 'black':
+                    line += "● "
+                elif cell == 'white':
+                    line += "○ "
+                else:
+                    line += ". "
+            print(line)
+        print()
+        
+        # Compter les pions
+        black_count = sum(row.count('black') for row in self.board)
+        white_count = sum(row.count('white') for row in self.board)
+        print(f"Score - Noir: {black_count}, Blanc: {white_count}")
+    
+    def show_help(self):
+        """Affiche l'aide"""
+        print("\nCommandes disponibles :")
+        print("- <coup> : Jouer un coup (ex: D3, E6)")
+        print("- pass   : Passer son tour")
+        print("- init   : Initier la partie (P2 seulement)")
+        print("- board  : Afficher le plateau")
+        print("- resign : Abandonner")
+        print("- help   : Afficher cette aide")
+        print("- quit   : Quitter")
+    
+    def connect_to_server(self):
+        """Se connecter au serveur"""
+        try:
+            url = f"http://{self.server_ip}:{self.server_port}"
+            print(f"[CONNEXION] Tentative de connexion à {url}...")
+            self.sio.connect(url)
+            return True
+        except Exception as e:
+            print(f"[ERREUR] Impossible de se connecter : {e}")
+            return False
+    
+    def run(self):
+        """Boucle principale du client console"""
+        if not self.connect_to_server():
+            return
+            
+        print("\n=== CLIENT CONSOLE OTHELLO ===")
+        print("Tapez 'help' pour voir les commandes disponibles")
+        
+        while True:
+            try:
+                cmd = input("> ").strip().lower()
+                
+                if cmd == 'quit':
+                    break
+                elif cmd == 'help':
+                    self.show_help()
+                elif cmd == 'board':
+                    self.print_board()
+                elif cmd == 'init':
+                    if self.role == 'P2':
+                        print("[JEU] Initialisation de la partie...")
+                        self.sio.emit('message', '0')
+                    else:
+                        print("[ERREUR] Seul P2 peut initier la partie")
+                elif cmd == 'pass':
+                    if self.my_turn and self.game_active:
+                        my_color = 'B' if self.role == 'P1' else 'W'
+                        self.sio.emit('message', f'1|NONE|{my_color}')
+                        self.my_turn = False
+                        print("[JEU] Tour passé")
+                    else:
+                        print("[ERREUR] Ce n'est pas votre tour ou la partie n'est pas active")
+                elif cmd == 'resign':
+                    if self.game_active:
+                        print("[JEU] Abandon...")
+                        self.sio.emit('message', '3')
+                        self.game_active = False
+                    else:
+                        print("[ERREUR] Aucune partie active")
+                elif len(cmd) >= 2 and cmd[0].isalpha() and cmd[1:].isdigit():
+                    # Coup de jeu (ex: d3, e6)
+                    if self.my_turn and self.game_active:
+                        move = cmd.upper()
+                        my_color = 'B' if self.role == 'P1' else 'W'
+                        print(f"[JEU] Tentative de coup : {move}")
+                        self.sio.emit('message', f'1|{move}|{my_color}')
+                        self.my_turn = False
+                    else:
+                        print("[ERREUR] Ce n'est pas votre tour ou la partie n'est pas active")
+                else:
+                    print("[ERREUR] Commande inconnue. Tapez 'help' pour l'aide")
+                    
+            except KeyboardInterrupt:
+                break
+            except Exception as e:
+                print(f"[ERREUR] Erreur de saisie : {e}")
+        
+        print("\n[DÉCONNEXION] Fermeture du client...")
+        self.sio.disconnect()
+
+def run_console_client(server_ip, server_port):
+    """Lance le client console"""
+    client = ConsoleClient(server_ip, server_port)
+    client.run()
+
 def main():
     parser = argparse.ArgumentParser(description='Othello Game Server/Client')
     parser.add_argument('--mode', choices=['server', 'client'], help='Run as server or client')
@@ -585,6 +816,7 @@ def main():
     parser.add_argument('--port', type=int, default=4321, help='Port number (default: 4321)')
     parser.add_argument('--client-port', type=int, help='Port for client web interface (default: server-port + 1)')
     parser.add_argument('--ai-vs-ai', action='store_true', help='Enable AI vs AI mode')
+    parser.add_argument('--no-web', action='store_true', help='Console mode without web interface')
     
     args = parser.parse_args()
     
@@ -597,7 +829,28 @@ def main():
     app.config['AI_VS_AI'] = args.ai_vs_ai
     app.config['GAME_SERVER_PORT'] = args.port
     
-    # Si on est en mode client, on force la connexion au serveur spécifié
+    # Mode console sans interface web
+    if args.no_web:
+        if args.mode == 'server':
+            print(f"[SERVER CONSOLE] Mode serveur console sur port {args.port}")
+            print(f"[SERVER CONSOLE] Attente des connexions clients...")
+            print(f"[SERVER CONSOLE] Les clients peuvent se connecter sur votre IP")
+            
+            # Serveur SocketIO pur sans Flask web
+            socketio.run(app, host='0.0.0.0', port=args.port, debug=False)
+            
+        elif args.mode == 'client':
+            print(f"[CLIENT CONSOLE] Mode client console")
+            print(f"[CLIENT CONSOLE] Connexion au serveur {args.ip}:{args.port}")
+            print(f"[CLIENT CONSOLE] Interface console interactive")
+            
+            # Lancer le client console
+            run_console_client(args.ip, args.port)
+        else:
+            parser.error("--no-web requires --mode server or --mode client")
+        return
+    
+    # Mode avec interface web (comportement normal)
     if args.mode == 'client':
         app.config['FORCE_SERVER_IP'] = args.ip
         
