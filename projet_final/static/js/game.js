@@ -272,38 +272,15 @@ class OthelloGame {
                 this.gameStatusMessageElement.textContent = "Invalid move.";
                 return;
             }
+            
+            // En mode online : SEULEMENT envoyer le coup, ne PAS l'appliquer localement
             const move = String.fromCharCode(65 + col) + (row + 1).toString();
             const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
-            console.log('Avant coup (local):', JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-            // Appliquer le coup localement tout de suite
-            await this.executeMoveAndAnimate(row, col);
-            this.renderBoard();
-            // Changer de joueur localement
-            this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-            document.getElementById('current-player').textContent =
-                this.currentPlayer === 'black' ? 'Black' : 'White';
-            this.updateValidMoves();
-            // Vérifier la fin de partie
-            if (this.checkGameOver()) {
-                return;
-            }
-            // Envoyer le coup au réseau
-            this.networkManager.log(`Sending move ${move} as ${this.networkManager.role}`, 'sent');
+            
+            // Envoyer le coup au réseau SANS l'appliquer localement
             this.networkManager.sendMove(move, playerProtocol);
-            // Désactiver le plateau si ce n'est plus le tour du joueur local
-            const boardElement = document.getElementById('game-board');
-            const newLocalPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-            if (this.currentPlayer !== newLocalPlayerColor) {
-                if (boardElement) {
-                    boardElement.style.pointerEvents = 'none';
-                }
-                this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
-            } else {
-                if (boardElement) {
-                    boardElement.style.pointerEvents = 'auto';
-                }
-                this.gameStatusMessageElement.textContent = "Your turn!";
-            }
+            this.gameStatusMessageElement.textContent = "Move sent...";
+            
             return;
         }
         // Si pas en mode online, continuer avec la logique solo/PvP local
@@ -1407,15 +1384,22 @@ class OthelloGame {
         const boardElement = document.getElementById('game-board');
         if (isMyTurnNow) {
             if (this.validMoves.size > 0) {
-                if (boardElement) boardElement.style.pointerEvents = 'none';
-                this.gameStatusMessageElement.textContent = `${this.currentPlayer.toUpperCase()} AI thinking...`;
+                if (this.gameMode === 'ia-vs-ia') {
+                    // IA vs IA mode
+                    if (boardElement) boardElement.style.pointerEvents = 'none';
+                    this.gameStatusMessageElement.textContent = `${this.currentPlayer.toUpperCase()} AI thinking...`;
+                } else {
+                    // PVP mode  
+                    if (boardElement) boardElement.style.pointerEvents = 'auto';
+                    this.gameStatusMessageElement.textContent = `Your turn!`;
+                }
             } else {
                 if (boardElement) boardElement.style.pointerEvents = 'none';
-                this.gameStatusMessageElement.textContent = `No valid moves for ${this.currentPlayer}. AI will pass...`;
+                this.gameStatusMessageElement.textContent = `No valid moves for ${this.currentPlayer}.`;
             }
         } else {
             if (boardElement) boardElement.style.pointerEvents = 'none';
-            this.gameStatusMessageElement.textContent = `Waiting for ${this.currentPlayer.toUpperCase()} AI...`;
+            this.gameStatusMessageElement.textContent = `Waiting for ${this.currentPlayer.toUpperCase()}...`;
         }
         
         // Check for game over
@@ -1424,7 +1408,7 @@ class OthelloGame {
             return; 
         }
 
-        // AI vs AI logic: If it's our turn - TRIGGER AI
+        // AI vs AI logic: If it's our turn and IA mode - TRIGGER AI
         if (this.gameMode === 'ia-vs-ia' && isMyTurnNow) {
             if (this.validMoves.size > 0) {
                 console.log(`[${this.currentPlayer.toUpperCase()} AI] It's my turn! Triggering AI move. Valid moves: ${this.validMoves.size}`);
@@ -1608,18 +1592,8 @@ class OthelloGame {
                 this.serverStatusElement.textContent = "Server (Black)";
             }
             
-            // Force IA vs IA mode for online games
-            this.gameMode = 'ia-vs-ia';
-            console.log('Forced IA vs IA mode for server');
-            
-            // Wait for client connection before proceeding
-            this.networkManager.on(-1, (role) => {
-                if (role === 'P1') {
-                    console.log("Role confirmed as P1 (Black) - Server ready");
-                    this.gameStatusMessageElement.textContent = "Server ready - Waiting for client to connect...";
-                }
-            });
-            
+            // Keep current game mode (don't force IA vs IA)
+            console.log('Server started with game mode:', this.gameMode);
         }).catch(error => {
             console.error("Failed to start as server:", error);
             this.gameStatusMessageElement.textContent = "Failed to start as server. Please try again.";
@@ -1635,9 +1609,8 @@ class OthelloGame {
                 this.serverStatusElement.textContent = "Client (White)";
             }
             
-            // Force IA vs IA mode for online games
-            this.gameMode = 'ia-vs-ia';
-            console.log('Forced IA vs IA mode for client');
+            // Keep current game mode (don't force IA vs IA)
+            console.log('Client connected with game mode:', this.gameMode);
             
             // Wait for role assignment before sending init
             this.networkManager.on(-1, (role) => {
