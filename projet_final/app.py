@@ -7,6 +7,7 @@ import uuid
 from flask import Flask, render_template, request, jsonify, session
 from flask_socketio import SocketIO, emit
 from src.othello_engine import GameManager, Player
+from src.othello_ai_wrapper import HardAIWrapper
 
 app = Flask(__name__)
 app.secret_key = 'your_secret_key_here'
@@ -94,26 +95,30 @@ def make_move():
 
 @app.route('/api/game/ai-move', methods=['POST'])
 def get_ai_move():
-    """Get AI move suggestion"""
     data = request.get_json()
-    difficulty = data.get('difficulty', 'medium')  # easy, medium, hard
+    difficulty = data.get('difficulty', 'medium')
     
     game = get_game_instance()
-    ai_move = game.get_ai_move(difficulty)
+    if not game:
+        return jsonify({'error': 'No active game'}), 400
     
-    if ai_move:
-        # Also make the move automatically
-        result = game.make_move(ai_move)
+    if difficulty == 'hard':
+        ai_player = HardAIWrapper()
+    elif difficulty == 'medium':
+        ai_player = MediumAI()
+    else:
+        ai_player = EasyAI()
+    
+    move = ai_player.get_move(game.board, game.board.current_player)
+    if move:
+        game.board.make_move(move.row, move.col, move.player)
         return jsonify({
             'success': True,
-            'move': ai_move,
-            'game_state': result['game_state']
+            'move': move.to_notation(),
+            'game_state': game.board.to_dict()
         })
-    else:
-        return jsonify({
-            'success': False,
-            'message': 'No valid AI move available'
-        })
+    
+    return jsonify({'error': 'No valid moves available'}), 400
 
 @app.route('/api/game/mode', methods=['POST'])
 def set_game_mode():
