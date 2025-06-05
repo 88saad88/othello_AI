@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Othello - Online Mode</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        .online-setup {
+            max-width: 600px;
+            margin: 50px auto;
+            padding: 30px;
+            background: #f8f9fa;
+            border-radius: 15px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+        
+        .setup-section {
+            margin: 30px 0;
+            padding: 20px;
+            background: white;
+            border-radius: 10px;
+            border-left: 4px solid #4682b4;
+        }
+        
+        .setup-section h3 {
+            margin-top: 0;
+            color: #2c3e50;
+        }
+        
+        .mode-selection, .role-selection {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+        
+        .mode-btn, .role-btn {
+            flex: 1;
+            min-width: 200px;
+            padding: 15px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            background: white;
+            cursor: pointer;
+            transition: all 0.3s;
+            text-align: center;
+        }
+        
+        .mode-btn:hover, .role-btn:hover {
+            border-color: #4682b4;
+            background: #f0f8ff;
+        }
+        
+        .mode-btn.selected, .role-btn.selected {
+            border-color: #4682b4;
+            background: #4682b4;
+            color: white;
+        }
+        
+        .mode-btn h4, .role-btn h4 {
+            margin: 0 0 10px 0;
+            font-size: 1.1em;
+        }
+        
+        .mode-btn p, .role-btn p {
+            margin: 0;
+            font-size: 0.9em;
+            opacity: 0.8;
+        }
+        
+        .server-setup {
+            display: none;
+            margin-top: 20px;
+            padding: 15px;
+            background: #e8f4fd;
+            border-radius: 8px;
+        }
+        
+        .client-setup {
+            display: none;
+            margin-top: 20px;
+            padding: 15px;
+            background: #fff3cd;
+            border-radius: 8px;
+        }
+        
+        .input-group {
+            margin: 10px 0;
+        }
+        
+        .input-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+        }
+        
+        .input-group input {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 1em;
+        }
+        
+        .start-game-btn {
+            width: 100%;
+            padding: 15px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.1em;
+            cursor: pointer;
+            margin-top: 20px;
+            transition: background 0.3s;
+        }
+        
+        .start-game-btn:hover {
+            background: #218838;
+        }
+        
+        .start-game-btn:disabled {
+            background: #6c757d;
+            cursor: not-allowed;
+        }
+        
+        .info-box {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 15px 0;
+        }
+        
+        .error-box {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            border-radius: 8px;
+            padding: 15px;
+            margin: 15px 0;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header-nav">
+            <button onclick="window.location.href='/'" class="nav-btn">← Back to Home</button>
+            <h1>Othello - Online Game Setup</h1>
+        </div>
+        
+        <div class="online-setup">
+            <!-- Mode Selection -->
+            <div class="setup-section">
+                <h3>🎮 Game Mode</h3>
+                <div class="mode-selection">
+                    <div class="mode-btn" data-mode="pvp">
+                        <h4>👥 Player vs Player</h4>
+                        <p>Play against another human player online</p>
+                    </div>
+                    <div class="mode-btn" data-mode="ai-vs-ai">
+                        <h4>🤖 AI vs AI</h4>
+                        <p>AI opponents compete against each other</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Role Selection -->
+            <div class="setup-section">
+                <h3>🌐 Network Role</h3>
+                <div class="role-selection">
+                    <div class="role-btn" data-role="server">
+                        <h4>🖥️ Host Game (Server)</h4>
+                        <p>Start a new game and wait for others to join</p>
+                    </div>
+                    <div class="role-btn" data-role="client">
+                        <h4>📱 Join Game (Client)</h4>
+                        <p>Connect to an existing game</p>
+                    </div>
+                </div>
+                
+                <!-- Server Setup -->
+                <div class="server-setup" id="server-setup">
+                    <div class="info-box">
+                        <strong>🖥️ Server Configuration</strong><br>
+                        You will host the game on your computer. Share your IP address with other players so they can connect.
+                    </div>
+                    <div class="input-group">
+                        <label for="server-port">Port:</label>
+                        <input type="number" id="server-port" value="4321" min="1024" max="65535">
+                    </div>
+                </div>
+                
+                <!-- Client Setup -->
+                <div class="client-setup" id="client-setup">
+                    <div class="info-box">
+                        <strong>📱 Client Configuration</strong><br>
+                        Enter the server's IP address and port to connect to their game.
+                    </div>
+                    <div class="input-group">
+                        <label for="server-ip">Server IP Address:</label>
+                        <input type="text" id="server-ip" placeholder="e.g., 192.168.1.100" value="127.0.0.1">
+                    </div>
+                    <div class="input-group">
+                        <label for="client-port">Server Port:</label>
+                        <input type="number" id="client-port" value="4321" min="1024" max="65535">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="error-box" id="error-box"></div>
+            
+            <button class="start-game-btn" id="start-game-btn" disabled>
+                🚀 Start Game
+            </button>
+        </div>
+    </div>
+    
+    <script>
+        let selectedMode = null;
+        let selectedRole = null;
+        
+        // Mode selection
+        document.querySelectorAll('.mode-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('selected'));
+                btn.classList.add('selected');
+                selectedMode = btn.dataset.mode;
+                updateStartButton();
+            });
+        });
+        
+        // Role selection
+        document.querySelectorAll('.role-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.role-btn').forEach(b => b.classList.remove('selected'));
+                btn.classList.add('selected');
+                selectedRole = btn.dataset.role;
+                
+                // Show/hide setup sections
+                const serverSetup = document.getElementById('server-setup');
+                const clientSetup = document.getElementById('client-setup');
+                
+                if (selectedRole === 'server') {
+                    serverSetup.style.display = 'block';
+                    clientSetup.style.display = 'none';
+                } else if (selectedRole === 'client') {
+                    serverSetup.style.display = 'none';
+                    clientSetup.style.display = 'block';
+                } else {
+                    serverSetup.style.display = 'none';
+                    clientSetup.style.display = 'none';
+                }
+                
+                updateStartButton();
+            });
+        });
+        
+        function updateStartButton() {
+            const startBtn = document.getElementById('start-game-btn');
+            
+            startBtn.disabled = !selectedMode || !selectedRole;
+            
+            if (selectedMode && selectedRole) {
+                if (selectedMode === 'pvp') {
+                    startBtn.textContent = `🚀 Start PvP Game as ${selectedRole === 'server' ? 'Server' : 'Client'}`;
+                    startBtn.style.display = 'block';
+                } else {
+                    startBtn.textContent = `🤖 Start AI vs AI as ${selectedRole === 'server' ? 'Server' : 'Client'}`;
+                    startBtn.style.display = 'block';
+                }
+            } else {
+                startBtn.textContent = '🚀 Start Game';
+            }
+        }
+        
+        // Start game button
+        document.getElementById('start-game-btn').addEventListener('click', () => {
+            if (!selectedMode || !selectedRole) {
+                showError('Please select both a game mode and network role.');
+                return;
+            }
+            
+            // Store configuration in sessionStorage
+            sessionStorage.setItem('gameMode', selectedMode);
+            sessionStorage.setItem('onlineRole', selectedRole);
+            
+            if (selectedRole === 'server') {
+                const port = document.getElementById('server-port').value;
+                sessionStorage.setItem('serverPort', port);
+                sessionStorage.setItem('serverIP', 'localhost'); // Server always uses localhost for itself
+            } else {
+                const serverIP = document.getElementById('server-ip').value.trim();
+                const port = document.getElementById('client-port').value;
+                
+                if (!serverIP) {
+                    showError('Please enter the server IP address.');
+                    return;
+                }
+                
+                sessionStorage.setItem('serverIP', serverIP);
+                sessionStorage.setItem('serverPort', port);
+            }
+            
+            // Redirect to game
+            window.location.href = '/online/game';
+        });
+        
+        function showError(message) {
+            const errorBox = document.getElementById('error-box');
+            errorBox.textContent = message;
+            errorBox.style.display = 'block';
+            
+            setTimeout(() => {
+                errorBox.style.display = 'none';
+            }, 5000);
+        }
+        
+        // Auto-fill local IP for server (if possible)
+        if (selectedRole === 'server') {
+            fetch('/api/get-server-ip')
+                .then(response => response.json())
+                .then(data => {
+                    console.log('Local IP detected:', data.ip);
+                })
+                .catch(error => {
+                    console.log('Could not auto-detect IP:', error);
+                });
+        }
+    </script>
+</body>
+</html> 

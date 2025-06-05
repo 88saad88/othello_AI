@@ -3,169 +3,34 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Othello - Online Game</title>
+    <title>Othello - Choose Game Mode</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
-    <script src="{{ url_for('static', filename='js/network.js') }}"></script>
 </head>
 <body>
     <div class="container">
         <h1>Othello</h1>
+        
         <div class="game-info">
-            <div class="score">
-                <div class="player black">Black: <span id="black-score">2</span></div>
-                <div class="player white">White: <span id="white-score">2</span></div>
+            <div class="welcome-message">
+                <h2>Welcome to Othello!</h2>
+                <p>Choose your preferred game mode to start playing.</p>
             </div>
-            <div class="current-player">Current player: <span id="current-player">Black</span></div>
         </div>
 
         <div class="main-mode-selector">
-            <button id="solo-mode-btn" class="main-mode-btn active">Solo Mode</button>
-            <button id="online-mode-btn" class="main-mode-btn">Online Mode</button>
-        </div>
-
-        <div class="game-modes" id="solo-modes">
-            <button id="pvp-btn" class="mode-btn active">Player vs Player</button>
-            <button id="ai-easy-btn" class="mode-btn">Easy AI</button>
-            <button id="ai-medium-btn" class="mode-btn">Medium AI</button>
-            <button id="ai-hard-btn" class="mode-btn">Hard AI</button>
-        </div>
-
-        <div class="game-modes" id="online-modes" style="display: none;"></div>
-
-        <div class="board" id="game-board">
-            <!-- Board will be generated dynamically in JavaScript -->
-        </div>
-
-        <div class="controls">
-            <button id="restart-btn">New Game</button>
-            <button id="undo-btn">Undo Move</button>
-            <button id="hint-btn">Hint</button>
-            <button id="sound-btn">🔊 Sound</button>
-            <button id="theme-btn">🌙 Theme</button>
-            <button id="voice-btn">🎤 Voice Recognition</button>
-            <button id="resign-btn">Resign</button>
-            <button id="toggle-comms-btn">Toggle Comms Log</button>
-        </div>
-
-        <!-- Game Status and Initialization -->
-        <div class="game-init-status" style="text-align: center; margin-top: 10px;">
-            <div id="player-role"></div>
-            <div id="game-status-message">Waiting for players...</div>
-            <button id="init-game-btn" style="display: none; margin-top: 10px;">Initiate Game (P2)</button>
-        </div>
-
-        <!-- Communication Log Section -->
-        <div id="comms-log-section" style="display: none; margin-top: 20px; border-top: 1px solid #ccc; padding-top: 10px;">
-            <h3>Communication Log</h3>
-            <div id="comms-log" style="height: 200px; overflow-y: scroll; border: 1px solid #eee; padding: 10px; background-color: #f9f9f9; font-family: monospace; font-size: 0.9em;"></div>
-        </div>
-
-        <!-- Listening indicator -->
-        <div id="listening-indicator" style="display: none; text-align: center; margin-top: 1rem; color: red; font-weight: bold;">
-            🎙️ Listening...
+            <button onclick="window.location.href='/solo'" class="main-mode-btn">
+                🎮 Solo Mode
+                <div class="mode-description">Play locally against AI or another player</div>
+            </button>
+            <button onclick="window.location.href='/online'" class="main-mode-btn">
+                🌐 Online Mode
+                <div class="mode-description">Play online with friends or strangers</div>
+            </button>
         </div>
 
         <div class="game-status">
-            <div id="status-message"></div>
-            <div class="move-history" id="move-history">
-                <!-- Move history will be added here -->
-            </div>
+            <div id="status-message">Select a game mode above to begin your Othello adventure!</div>
         </div>
     </div>
-
-    <!-- Game over modal -->
-    <div id="game-over-modal" class="modal">
-        <div class="modal-content">
-            <h2 class="modal-title">Game Over</h2>
-            <p class="modal-message" id="game-over-message"></p>
-            <div class="modal-buttons">
-                <button class="modal-button primary" id="new-game-modal-btn">New Game</button>
-                <button class="modal-button secondary" id="close-modal-btn">Close</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Sound effects (optional) -->
-    <audio id="place-sound" class="sound-effect" preload="none">
-        <source src="{{ url_for('static', filename='sounds/place.mp3') }}" type="audio/mpeg">
-    </audio>
-    <audio id="flip-sound" class="sound-effect" preload="none">
-        <source src="{{ url_for('static', filename='sounds/flip.mp3') }}" type="audio/mpeg">
-    </audio>
-    <audio id="game-over-sound" class="sound-effect" preload="none">
-        <source src="{{ url_for('static', filename='sounds/game-over.mp3') }}" type="audio/mpeg">
-    </audio>
-
-    <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
-    <script>
-        let isListening = false; // Indicator for active listening
-        const voiceBtn = document.getElementById('voice-btn');
-        const listeningIndicator = document.getElementById('listening-indicator');
-        let othelloGameInstance = null; // Game instance reference
-
-        document.addEventListener('DOMContentLoaded', () => {
-            // Initialize game instance
-            othelloGameInstance = new OthelloGame();
-
-            // Toggle communication log display
-            const toggleCommsBtn = document.getElementById('toggle-comms-btn');
-            const commsLogSection = document.getElementById('comms-log-section');
-            
-            toggleCommsBtn.addEventListener('click', () => {
-                const isHidden = commsLogSection.style.display === 'none';
-                commsLogSection.style.display = isHidden ? 'block' : 'none';
-            });
-        });
-
-        voiceBtn.addEventListener('click', () => {
-            isListening = !isListening; // Toggle listening state
-            if (isListening) {
-                listeningIndicator.style.display = 'block';
-                voiceBtn.textContent = '🛑 Stop Voice Recognition';
-                startListening();
-            } else {
-                listeningIndicator.style.display = 'none';
-                voiceBtn.textContent = '🎤 Voice Recognition';
-            }
-        });
-
-        function startListening() {
-            if (!isListening) return; // Stop if listening is disabled
-
-            fetch('/api/voice', { method: 'POST' })
-                .then(response => response.json())
-                .then(data => {
-                    if (data.status === 'success') {
-                        const row = data.row;
-                        const col = data.col;
-
-                        // Call game method to execute move
-                        if (othelloGameInstance) {
-                            console.log(`Calling executeMoveAndAnimate with row=${row}, col=${col}`);
-                            othelloGameInstance.executeMoveAndAnimate(row, col);
-                        } else {
-                            console.error("Game instance not initialized.");
-                        }
-                    } else {
-                        console.error('Error: ' + data.message);
-                    }
-
-                    // Restart listening if still active
-                    if (isListening) {
-                        startListening();
-                    }
-                })
-                .catch(error => {
-                    console.error('Error during voice recognition:', error);
-
-                    // Restart listening if still active
-                    if (isListening) {
-                        startListening();
-                    }
-                });
-        }
-    </script>
 </body>
 </html>

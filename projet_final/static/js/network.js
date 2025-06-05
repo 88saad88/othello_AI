@@ -29,302 +29,249 @@ class NetworkManager {
 
         // Get communication log element
         this.commsLogElement = document.getElementById('comms-log');
+
+        this.messageHandlers = new Map();
+        this.logElement = document.getElementById('network-log');
+        
+        // WebSocket connection to Flask-SocketIO server
+        this.wsSocket = null;
+        this.tcpHost = 'localhost';
+        this.tcpPort = 4321;
     }
 
     log(message, type = 'info') {
+        const timestamp = new Date().toLocaleTimeString();
+        const logMessage = `[${timestamp}] ${message}`;
+        console.log(`[NetworkManager] ${logMessage}`);
+        
         if (this.commsLogElement) {
             const logEntry = document.createElement('div');
-            logEntry.textContent = `[${new Date().toLocaleTimeString()}] [${type.toUpperCase()}] ${message}`;
+            logEntry.className = `log-entry ${type}`;
+            logEntry.innerHTML = `<span class="timestamp">${timestamp}</span> ${message}`;
             this.commsLogElement.appendChild(logEntry);
             this.commsLogElement.scrollTop = this.commsLogElement.scrollHeight;
         }
-        console.log(`[Comms Log] [${type.toUpperCase()}] ${message}`);
     }
 
     connect(isServer = false) {
         return new Promise((resolve, reject) => {
-            if (this.socket && this.socket.connected) {
-                this.log('Already connected to server', 'info');
-                resolve();
-                return;
-            }
-
             this.isServer = isServer;
+            this.log(`[${isServer ? 'SERVER' : 'CLIENT'} MODE] Connecting to server...`, 'info');
             
-            // Attribution des rôles basée sur isServer
-            if (isServer) {
-                this.role = 'P1'; // Server = P1 = Black = commence en premier
-            } else {
-                this.role = 'P2'; // Client = P2 = White = joue en second
-            }
-
-            // Récupérer la configuration du serveur
-            fetch('/get_server_config')
-                .then(response => response.json())
-                .then(config => {
-                    let serverUrl;
+            // Connect to Flask-SocketIO server
+            this.wsSocket = io();
+            
+            this.wsSocket.on('connect', () => {
+                this.log('WebSocket connected to Flask server', 'success');
+                
+                if (isServer) {
+                    // Server mode: start TCP server first
+                    this.startTcpServer().then(() => {
+                        // Then connect to our own TCP server via bridge
+                        this.connectToTcpServer('localhost', this.tcpPort).then(() => {
+                            resolve();
+                        }).catch(reject);
+                    }).catch(reject);
+                } else {
+                    // Client mode: connect to remote TCP server
+                    const serverIP = sessionStorage.getItem('serverIP') || 'localhost';
+                    const serverPort = parseInt(sessionStorage.getItem('serverPort')) || 4321;
                     
-                    if (config.is_server) {
-                        // Si on est le serveur, se connecter à localhost
-                        serverUrl = `http://localhost:${window.location.port}`;
-                        this.log(`[SERVER MODE] Connecting to local game server: ${serverUrl}`, 'info');
-                    } else {
-                        // Si on est client, se connecter au serveur distant
-                        const serverIP = config.server_ip || config.force_server_ip;
-                        const serverPort = config.server_port || 4321; // Port du serveur de jeu
-                        serverUrl = `http://${serverIP}:${serverPort}`;
-                        this.log(`[CLIENT MODE] Connecting to remote game server: ${serverUrl}`, 'info');
-                    }
-                    
-                    this.socket = io(serverUrl);
-
-                    this.socket.on('connect', () => {
-                        this.log(`Connected to server as ${isServer ? 'server' : 'client'} with role ${this.role}`, 'success');
-                        this.isConnected = true;
-                        
-                        // Notifier le changement de statut serveur
-                        if (this.onServerStatusChanged) {
-                            this.onServerStatusChanged(isServer);
-                        }
-                        
-                        // Notifier l'attribution du rôle
-                        if (this.onRoleAssigned) {
-                            this.onRoleAssigned(this.role);
-                        }
-                        
-                        // Envoyer la préférence de rôle au serveur
-                        this.socket.emit('role_preference', { 
-                            isServer: this.isServer,
-                            role: this.role 
-                        });
-                        
+                    this.connectToTcpServer(serverIP, serverPort).then(() => {
                         resolve();
-                    });
-
-                    this.socket.on('message', (rawMessage) => {
-                        this.log(`Received: ${rawMessage}`, 'received');
-                        const parsed = this.parseMessage(rawMessage);
-                        if (!parsed) {
-                            this.log('Failed to parse message', 'error');
-                            return;
-                        }
-
-                        const { code, args } = parsed;
-                        this.handleIncomingMessage(code, args);
-                    });
-
-                    // Ajouter un handler pour l'attribution de rôle par le serveur
-                    this.socket.on('role_assigned', (data) => {
-                        this.log(`Server assigned role: ${data.role}`, 'info');
-                        if (data.role !== this.role) {
-                            this.log(`Role mismatch! Expected ${this.role}, got ${data.role}`, 'error');
-                            alert(`Role mismatch! Expected ${this.role}, got ${data.role}. Please refresh and reconnect.`);
-                        }
-                        this.role = data.role;
-                        if (this.onRoleAssigned) {
-                            this.onRoleAssigned(this.role);
-                        }
-                    });
-
-                    this.socket.on('disconnect', () => {
-                        this.log('Disconnected from server', 'warning');
-                        this.isConnected = false;
-                        this.role = null;
-                    });
-
-                    this.socket.on('connect_error', (error) => {
-                        this.log(`Connection Error: ${error.message}`, 'error');
-                        if (this.onError) this.onError(`Connection Error: ${error.message}`);
-                        reject(error);
-                    });
-                })
-                .catch(error => {
-                    this.log(`Failed to get server config: ${error.message}`, 'error');
-                    reject(error);
-                });
+                    }).catch(reject);
+                }
+            });
+            
+            this.wsSocket.on('disconnect', () => {
+                this.log('WebSocket disconnected', 'warning');
+                this.isConnected = false;
+            });
+            
+            this.wsSocket.on('tcp_connected', (data) => {
+                this.log(`Connected to TCP server ${data.host}:${data.port}`, 'success');
+                this.isConnected = true;
+                
+                // Attendre d'abord l'assignation de rôle avant d'envoyer le code 0
+                console.log('[NetworkManager] TCP connected - waiting for role assignment before sending init');
+            });
+            
+            this.wsSocket.on('tcp_connection_failed', (data) => {
+                this.log(`TCP connection failed: ${data.error}`, 'error');
+                reject(new Error(data.error));
+            });
+            
+            this.wsSocket.on('tcp_message', (message) => {
+                this.log(`Received: ${JSON.stringify(message)}`, 'info');
+                this.handleTcpMessage(message);
+            });
+            
+            this.wsSocket.on('tcp_error', (data) => {
+                this.log(`TCP error: ${data.error}`, 'error');
+            });
+            
+            this.wsSocket.on('tcp_disconnected', () => {
+                this.log('TCP connection closed', 'warning');
+                this.isConnected = false;
+            });
+            
+            // Timeout protection
+            setTimeout(() => {
+                if (!this.isConnected) {
+                    reject(new Error('Connection timeout'));
+                }
+            }, 10000);
         });
     }
 
-    parseMessage(rawMessage) {
-        if (typeof rawMessage !== 'string') {
-            return null;
-        }
-        const parts = rawMessage.split('|');
-        const code = parseInt(parts[0]);
-        if (isNaN(code)) {
-            return null;
-        }
-        const args = parts.slice(1);
-        return { code, args };
+    startTcpServer() {
+        return new Promise((resolve, reject) => {
+            this.log('Starting TCP server...', 'info');
+            
+            fetch('/api/network/start-server', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    port: this.tcpPort
+                })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.success) {
+                    this.log(`TCP server started: ${data.message}`, 'success');
+                    
+                    // Update server info display
+                    const serverIPElement = document.getElementById('server-ip');
+                    const serverPortElement = document.getElementById('server-port');
+                    const fullAddressElement = document.getElementById('full-address');
+                    
+                    if (serverIPElement) serverIPElement.textContent = data.ip;
+                    if (serverPortElement) serverPortElement.textContent = data.port;
+                    if (fullAddressElement) fullAddressElement.textContent = `${data.ip}:${data.port}`;
+                    
+                    resolve();
+                } else {
+                    reject(new Error(data.error));
+                }
+            })
+            .catch(reject);
+        });
     }
 
-    sendMessage(code, ...args) {
-        if (!this.isConnected) {
-            this.log('Attempted to send message while not connected', 'warning');
+    connectToTcpServer(host, port) {
+        return new Promise((resolve, reject) => {
+            this.tcpHost = host;
+            this.tcpPort = port;
+            
+            this.log(`Connecting to TCP server ${host}:${port}...`, 'info');
+            
+            this.wsSocket.emit('tcp_connect', {
+                host: host,
+                port: port
+            });
+            
+            // Wait for connection confirmation
+            const connectionTimeout = setTimeout(() => {
+                reject(new Error('TCP connection timeout'));
+            }, 5000);
+            
+            this.wsSocket.once('tcp_connected', () => {
+                clearTimeout(connectionTimeout);
+                resolve();
+            });
+            
+            this.wsSocket.once('tcp_connection_failed', (data) => {
+                clearTimeout(connectionTimeout);
+                reject(new Error(data.error));
+            });
+        });
+    }
+
+    handleTcpMessage(message) {
+        const msgType = message.type;
+        console.log('[NetworkManager] Handling TCP message:', msgType, message);
+        
+        switch(msgType) {
+            case 'role_assigned':
+                this.role = message.role;
+                this.log(`Role assigned: ${this.role}`, 'success');
+                
+                // Seul P2 (White) envoie le code 0 d'initialisation selon le protocole
+                if (this.role === 'P2') {
+                    console.log('[NetworkManager] P2 (White) assigned - automatically sending init game message (code 0)');
+                    setTimeout(() => {
+                        this.sendInitGame();
+                        this.log('P2 auto-sent initialization message', 'info');
+                    }, 200); // Petit délai pour s'assurer que la connexion est stable
+                } else {
+                    console.log('[NetworkManager] P1 (Black) assigned - waiting for P2 to initialize game');
+                }
+                
+                if (this.messageHandlers.has(-1)) {
+                    this.messageHandlers.get(-1)(this.role);
+                }
+                break;
+                
+            case 'game_ready':
+                this.log(`Game ready: ${message.message}`, 'success');
+                if (this.onGameReady) {
+                    this.onGameReady(message);
+                }
+                break;
+                
+            case 'opponent_move':
+                this.log(`Opponent move: ${message.move} by ${message.player}`, 'info');
+                
+                // Just notify the game logic about the move event
+                if (this.messageHandlers.has(1)) {
+                    this.messageHandlers.get(1)(message.move, message.player);
+                }
+                break;
+                
+            case 'opponent_resigned':
+                this.log('Opponent resigned', 'warning');
+                if (this.messageHandlers.has(3)) {
+                    this.messageHandlers.get(3)();
+                }
+                break;
+                
+            case 'timeout_claimed':
+                this.log('Timeout claimed', 'warning');
+                if (this.messageHandlers.has(4)) {
+                    this.messageHandlers.get(4)();
+                }
+                break;
+                
+            case 'illegal_move':
+                this.log(`Illegal move: ${message.message}`, 'error');
+                break;
+                
+            case 'game_over':
+                this.log(`Game over: Winner ${message.winner}`, 'warning');
+                if (this.messageHandlers.has(2)) {
+                    this.messageHandlers.get(2)(message.winner);
+                }
+                break;
+                
+            default:
+                this.log(`Unknown message type: ${msgType}`, 'warning');
+        }
+    }
+
+    on(code, handler) {
+        this.messageHandlers.set(code, handler);
+    }
+
+    send(message) {
+        if (!this.isConnected || !this.wsSocket) {
+            this.log('Cannot send message: not connected', 'error');
             return;
         }
-        let message = code.toString();
-        if (args.length > 0) {
-            const formattedArgs = args.map(arg => {
-                if (arg === null || typeof arg === 'undefined') return 'NONE';
-                return String(arg).toUpperCase();
-            });
-            message += '|' + formattedArgs.join('|');
-        }
-        
-        this.log(`Sending: ${message}`, 'sent');
-        this.socket.emit('message', message);
-    }
 
-    handleIncomingMessage(code, args) {
-        switch (code) {
-            case 0:
-                this.log('Received Game Initiated (Code 0)', 'info');
-                if (this.onGameInitiatedByOpponent) {
-                    console.log('CALLING onGameInitiatedByOpponent from NetworkManager');
-                    this.onGameInitiatedByOpponent();
-                } else {
-                    console.log('onGameInitiatedByOpponent is not set!');
-                }
-                break;
-            case 1:
-                if (args.length >= 2) {
-                    const move = args[0];
-                    const playerProtocol = args[1];
-                    this.log(`Received Move (Code 1): ${move} by ${playerProtocol}`, 'info');
-                    if (this.onOpponentMoveReceived) {
-                        console.log('CALLING onOpponentMoveReceived from NetworkManager');
-                        if (args.length >= 3) {
-                            this.onOpponentMoveReceived(move, playerProtocol, args[2]);
-                        } else {
-                            this.onOpponentMoveReceived(move, playerProtocol);
-                        }
-                    } else {
-                        console.log('onOpponentMoveReceived is not set!');
-                    }
-                    this.sendOK();
-                } else {
-                    this.log(`Received malformed Move message (Code 1) with args: ${args.join('|')}`, 'error');
-                    this.sendError(-5);
-                }
-                break;
-            case 2:
-                if (args.length >= 1) {
-                    const winner = args[0];
-                    this.log(`Received Game End (Code 2). Winner: ${winner}`, 'info');
-                    
-                    // Store the game end info but don't process it yet
-                    this.pendingGameEnd = { winner };
-                    
-                    // Send OK response and wait for final -1 confirmation
-                    this.sendOK();
-                } else {
-                    this.log(`Received malformed Game End message (Code 2) with args: ${args.join('|')}`, 'error');
-                    this.sendError(-5);
-                }
-                break;
-            case 3:
-                this.log('Received Resign (Code 3)', 'info');
-                if (this.onOpponentResigned) {
-                    console.log('CALLING onOpponentResigned from NetworkManager');
-                    this.onOpponentResigned();
-                } else {
-                    console.log('onOpponentResigned is not set!');
-                }
-                this.sendOK();
-                break;
-            case 4:
-                this.log('Received Timeout Claim (Code 4)', 'info');
-                if (this.onOpponentClaimedTimeout) {
-                    console.log('CALLING onOpponentClaimedTimeout from NetworkManager');
-                    this.onOpponentClaimedTimeout();
-                } else {
-                    console.log('onOpponentClaimedTimeout is not set!');
-                }
-                this.sendOK();
-                break;
-            case -1:
-                this.log('Received OK acknowledgment (Code -1)', 'success');
-                
-                // Check if this is the final confirmation for a pending game end
-                if (this.pendingGameEnd) {
-                    console.log('Processing pending game end after receiving final -1');
-                    if (this.onGameEnded) {
-                        console.log('CALLING onGameEnded from NetworkManager');
-                        this.onGameEnded(this.pendingGameEnd.winner);
-                    }
-                    this.pendingGameEnd = null;
-                } else if (this.onOK) {
-                    console.log('CALLING onOK from NetworkManager');
-                    this.onOK();
-                } else {
-                    console.log('onOK is not set!');
-                }
-                break;
-            case -2:
-                this.log('Received Internal Error (Code -2)', 'error');
-                if (this.onInternalError) {
-                    console.log('CALLING onInternalError from NetworkManager');
-                    this.onInternalError();
-                } else if (this.onError) {
-                    this.onError('Opponent reported internal error');
-                } else {
-                    console.log('onInternalError is not set!');
-                }
-                break;
-            case -3:
-                this.log('Received Illegal Move (Code -3)', 'warning');
-                if (this.onIllegalMove) {
-                    console.log('CALLING onIllegalMove from NetworkManager');
-                    this.onIllegalMove();
-                } else if (this.onError) {
-                    this.onError('Your last move was illegal');
-                } else {
-                    console.log('onIllegalMove is not set!');
-                }
-                break;
-            case -5:
-                this.log('Received Message Misunderstood (Code -5)', 'warning');
-                if (this.onMessageMisunderstood) {
-                    console.log('CALLING onMessageMisunderstood from NetworkManager');
-                    this.onMessageMisunderstood();
-                } else if (this.onError) {
-                    this.onError('Opponent misunderstood your last message');
-                } else {
-                    console.log('onMessageMisunderstood is not set!');
-                }
-                break;
-            case -6:
-                if (args.length >= 2) {
-                    const move = args[0];
-                    const player = args[1];
-                    this.log(`Received Move Lost (Code -6) for move ${move} by ${player}`, 'warning');
-                    if (this.onMoveLost) {
-                        console.log('CALLING onMoveLost from NetworkManager');
-                        this.onMoveLost(move, player);
-                    } else {
-                        console.log('onMoveLost is not set!');
-                    }
-                } else {
-                    this.log(`Received malformed Move Lost message (Code -6) with args: ${args.join('|')}`, 'error');
-                    this.sendError(-5);
-                }
-                break;
-            case -7:
-                this.log('Received Game Aborted (Code -7)', 'warning');
-                if (this.onGameAborted) {
-                    console.log('CALLING onGameAborted from NetworkManager');
-                    this.onGameAborted();
-                } else if (this.onGameEnd) {
-                    this.onGameEnd('ABORTED');
-                } else {
-                    console.log('onGameAborted is not set!');
-                }
-                break;
-            default:
-                this.log(`Received unknown code: ${code}|${args.join('|')}`, 'warning');
-                this.sendError(-5);
-        }
+        this.log(`Sending: ${JSON.stringify(message)}`, 'info');
+        this.wsSocket.emit('tcp_send', { message: message });
     }
 
     // Getter pour savoir si c'est le tour du joueur
@@ -340,46 +287,59 @@ class NetworkManager {
     }
 
     sendInitGame() {
-        this.sendMessage(0);
+        console.log('[NetworkManager] Sending init game message (code 0)');
+        this.log('Sending game initialization request...', 'info');
+        this.send({ type: 'init_game' });
     }
 
     sendMove(move, player) {
-        this.sendMessage(1, move, player);
+        this.send({ 
+            type: 'move', 
+            move: move, 
+            player: player 
+        });
     }
 
     sendGameEnd(winner) {
-        this.sendMessage(2, winner);
+        this.send({ 
+            type: 'game_end', 
+            winner: winner 
+        });
     }
 
     sendResign() {
-        this.sendMessage(3);
+        this.send({ type: 'resign' });
     }
 
     sendTimeout() {
-        this.sendMessage(4);
+        this.send({ type: 'timeout' });
     }
 
     sendOK() {
-        this.sendMessage(-1);
+        this.send({ type: 'ok' });
     }
 
     sendError(code, ...args) {
-        this.sendMessage(code, ...args);
+        this.send({ 
+            type: 'error', 
+            code: code, 
+            args: args 
+        });
     }
 
     close() {
-        if (this.socket) {
-            this.socket.disconnect();
-            this.log('NetworkManager closed');
+        this.isConnected = false;
+        if (this.wsSocket) {
+            this.wsSocket.disconnect();
         }
+        this.log('NetworkManager closed');
     }
 
     disconnect() {
-        if (this.socket && this.socket.connected) {
-            this.socket.disconnect();
-            this.log('Attempting to disconnect from server', 'warning');
-        } else {
-            this.log('Not connected to disconnect', 'info');
+        this.isConnected = false;
+        if (this.wsSocket) {
+            this.wsSocket.disconnect();
         }
+        this.log('Disconnected from server', 'info');
     }
 }

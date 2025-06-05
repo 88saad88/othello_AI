@@ -29,8 +29,6 @@ class OthelloGame {
         this.gameStatusMessageElement = document.getElementById('game-status-message');
         this.initGameButton = document.getElementById('init-game-btn');
         this.currentPlayerElement = document.getElementById('current-player');
-        this.soloModesDiv = document.getElementById('solo-modes');
-        this.onlineModesDiv = document.getElementById('online-modes');
         this.serverStatusElement = document.getElementById('server-status'); // Nouvel élément pour afficher le statut serveur
 
         // Initialisation des sons
@@ -42,7 +40,9 @@ class OthelloGame {
         this.setupEventListeners();
         
         console.log('Jeu initialisé avec succès!');
-        this.gameStatusMessageElement.textContent = "Select game mode to start...";
+        if (this.gameStatusMessageElement) {
+            this.gameStatusMessageElement.textContent = "Game ready - Click to play!";
+        }
     }
 
     initializeSounds() {
@@ -85,200 +85,162 @@ class OthelloGame {
     }
 
     setupEventListeners() {
-        // Main mode selection
-        document.getElementById('solo-mode-btn').addEventListener('click', () => {
-            this.setMainMode('solo');
-        });
-        document.getElementById('online-mode-btn').addEventListener('click', () => {
-            this.setMainMode('online');
-        });
+        // Solo mode buttons (hidden buttons for compatibility)
+        const pvpBtn = document.getElementById('pvp-btn');
+        const aiEasyBtn = document.getElementById('ai-easy-btn');
+        const aiMediumBtn = document.getElementById('ai-medium-btn');
+        const aiHardBtn = document.getElementById('ai-hard-btn');
 
-        // Solo mode buttons
-        document.querySelectorAll('#solo-modes .mode-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('#solo-modes .mode-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                this.gameMode = btn.id.replace('-btn', '');
-                console.log("Game mode changed to:", this.gameMode);
-                this.resetGame();
-                
-                // Si on est en mode IA, s'assurer que c'est le tour du joueur humain
-                if (this.gameMode.startsWith('ai-')) {
-                    this.currentPlayer = 'black';
-                    document.getElementById('current-player').textContent = 'Black';
-                    this.updateValidMoves();
-                }
-                // Si on est en mode ia-vs-ia, démarrer la partie IA vs IA
-                if (this.gameMode === 'ia-vs-ia') {
-                    this.currentPlayer = 'black';
-                    document.getElementById('current-player').textContent = 'Black';
-                    this.updateValidMoves();
-                    setTimeout(() => { this.runAIVsAIGame(); }, 500);
-                }
-            });
-        });
-
-        // Online mode buttons
-        document.querySelectorAll('#online-modes .mode-btn').forEach(btn => {
-            btn.addEventListener('click', () => {
-                document.querySelectorAll('#online-modes .mode-btn').forEach(b => b.classList.remove('active'));
-                btn.classList.add('active');
-                this.gameMode = btn.id.replace('-btn', '');
+        if (pvpBtn) {
+            pvpBtn.addEventListener('click', () => {
+                this.gameMode = 'pvp';
                 console.log("Game mode changed to:", this.gameMode);
                 this.resetGame();
             });
-        });
+        }
+
+        if (aiEasyBtn) {
+            aiEasyBtn.addEventListener('click', () => {
+                this.gameMode = 'ai-easy';
+                this.mainMode = 'solo'; // S'assurer que mainMode est défini
+                console.log("Game mode changed to:", this.gameMode, "mainMode:", this.mainMode);
+                this.resetGame();
+                // S'assurer que c'est le tour du joueur humain
+                this.currentPlayer = 'black';
+                document.getElementById('current-player').textContent = 'Black';
+                this.updateValidMoves();
+            });
+        }
+
+        if (aiMediumBtn) {
+            aiMediumBtn.addEventListener('click', () => {
+                this.gameMode = 'ai-medium';
+                this.mainMode = 'solo'; // S'assurer que mainMode est défini
+                console.log("Game mode changed to:", this.gameMode, "mainMode:", this.mainMode);
+                this.resetGame();
+                // S'assurer que c'est le tour du joueur humain
+                this.currentPlayer = 'black';
+                document.getElementById('current-player').textContent = 'Black';
+                this.updateValidMoves();
+            });
+        }
+
+        if (aiHardBtn) {
+            aiHardBtn.addEventListener('click', () => {
+                this.gameMode = 'ai-hard';
+                this.mainMode = 'solo'; // S'assurer que mainMode est défini
+                console.log("Game mode changed to:", this.gameMode, "mainMode:", this.mainMode);
+                this.resetGame();
+                // S'assurer que c'est le tour du joueur humain
+                this.currentPlayer = 'black';
+                document.getElementById('current-player').textContent = 'Black';
+                this.updateValidMoves();
+            });
+        }
 
         // Boutons de contrôle
-        document.getElementById('restart-btn').addEventListener('click', () => this.resetGame());
-        document.getElementById('undo-btn').addEventListener('click', () => this.undoLastMove());
-        document.getElementById('hint-btn').addEventListener('click', () => this.showHint());
-        document.getElementById('resign-btn').addEventListener('click', () => this.handleResign());
+        const restartBtn = document.getElementById('restart-btn');
+        const undoBtn = document.getElementById('undo-btn');
+        const hintBtn = document.getElementById('hint-btn');
+        const resignBtn = document.getElementById('resign-btn');
+
+        if (restartBtn) {
+            restartBtn.addEventListener('click', () => this.resetGame());
+        }
+        if (undoBtn) {
+            undoBtn.addEventListener('click', () => this.undoLastMove());
+        }
+        if (hintBtn) {
+            hintBtn.addEventListener('click', () => this.showHint());
+        }
+        if (resignBtn) {
+            resignBtn.addEventListener('click', () => this.handleResign());
+        }
 
         // Plateau de jeu
         const boardElement = document.getElementById('game-board');
-        boardElement.addEventListener('click', (e) => this.handleCellClick(e));
+        if (boardElement) {
+            boardElement.addEventListener('click', (e) => this.handleCellClick(e));
+        }
+
+        // Boutons de thème et audio
+        const themeBtn = document.getElementById('theme-btn');
+        if (themeBtn) {
+            themeBtn.addEventListener('click', () => toggleTheme());
+        }
+
+        const soundBtn = document.getElementById('sound-btn');
+        if (soundBtn) {
+            soundBtn.addEventListener('click', () => this.toggleSound());
+        }
+
+        const muteBtn = document.getElementById('mute-btn');
+        if (muteBtn) {
+            muteBtn.addEventListener('click', () => this.toggleSound());
+        }
     }
 
     setMainMode(mode) {
         this.resetGame();
-        this.gameMode = mode;
-        if (mode === 'ia-vs-ia') {
+        
+        if (mode === 'online') {
+            // En mode online, activer automatiquement IA vs IA
+            this.gameMode = 'ia-vs-ia';
+            console.log('Online mode activated - Auto-setting to IA vs IA');
+        } else if (mode === 'ia-vs-ia') {
+            this.gameMode = 'ia-vs-ia';
             this.currentPlayer = 'black';
             this.updateValidMoves();
             setTimeout(() => { this.runAIVsAIGame(); }, 500);
+        } else {
+            this.gameMode = mode;
         }
-        this.mainMode = mode;
-        document.querySelectorAll('.main-mode-btn').forEach(btn => btn.classList.remove('active'));
-        document.getElementById(`${mode}-mode-btn`).classList.add('active');
         
-        // Show/hide appropriate mode buttons
-        this.soloModesDiv.style.display = mode === 'solo' ? 'block' : 'none';
-        this.onlineModesDiv.style.display = mode === 'online' ? 'block' : 'none';
+        this.mainMode = mode;
         
         // Reset game state
         this.resetGame();
         
-        // Update network connection
-        if (mode === 'online') {
-            if (!this.networkManager) {
-                this.setupNetworkHandlers();
+        // Update status message based on mode
+        if (this.gameStatusMessageElement) {
+            if (mode === 'online') {
+                this.gameStatusMessageElement.textContent = "Online mode - Ready to connect (IA vs IA)";
+            } else {
+                this.gameStatusMessageElement.textContent = "Solo mode active";
             }
-            this.addServerClientButtons();
-            if (!this.networkManager.isConnected) {
-                this.gameStatusMessageElement.textContent = "Select server or client role to start...";
-            }
+        }
+        
+        // Hide init game button by default
+        if (this.initGameButton) {
             this.initGameButton.style.display = 'none';
-        } else {
-            if (this.networkManager && this.networkManager.isConnected) {
-                this.networkManager.disconnect();
-                console.log("Disconnecting from server...");
-            }
-            this.gameStatusMessageElement.textContent = "Solo mode active";
-            this.initGameButton.style.display = 'none';
-            if (this.playerRoleElement) {
-                this.playerRoleElement.textContent = '';
-            }
-            this.removeServerClientButtons();
+        }
+        
+        // Clear player role if switching to solo
+        if (mode !== 'online' && this.playerRoleElement) {
+            this.playerRoleElement.textContent = '';
         }
     }
 
     addServerClientButtons() {
-        // Supprimer d'abord les boutons existants s'ils existent
-        this.removeServerClientButtons();
-
-        // Créer les boutons
-        const serverBtn = document.createElement('button');
-        serverBtn.id = 'server-btn';
-        serverBtn.className = 'mode-btn';
-        serverBtn.textContent = 'Start as Server (Black)';
-        serverBtn.onclick = () => {
-            this.startAsServer();
-            this.showOnlineModeButtons();
-        };
-        
-        const clientBtn = document.createElement('button');
-        clientBtn.id = 'client-btn';
-        clientBtn.className = 'mode-btn';
-        clientBtn.textContent = 'Start as Client (White)';
-        clientBtn.onclick = () => {
-            this.startAsClient();
-            this.showOnlineModeButtons();
-        };
-        
-        const container = document.createElement('div');
-        container.id = 'server-client-buttons';
-        container.className = 'mode-buttons';
-        container.appendChild(serverBtn);
-        container.appendChild(clientBtn);
-        
-        // Ajouter les boutons dans la div des modes en ligne
-        const onlineModesDiv = document.getElementById('online-modes');
-        if (onlineModesDiv) {
-            // S'assurer que la div est visible
-            onlineModesDiv.style.display = 'block';
-            onlineModesDiv.appendChild(container);
-        } else {
-            console.error('Could not find online-modes div');
-        }
+        // Cette méthode n'est plus nécessaire avec la nouvelle architecture
+        console.log('addServerClientButtons - method deprecated');
     }
 
     removeServerClientButtons() {
-        const container = document.getElementById('server-client-buttons');
-        if (container) {
-            container.remove();
-        }
+        // Cette méthode n'est plus nécessaire avec la nouvelle architecture
+        console.log('removeServerClientButtons - method deprecated');
     }
 
     showOnlineModeButtons() {
-        // Affiche les boutons de mode de jeu (Online PvP, IA vs IA) après connexion
-        const onlineModesDiv = document.getElementById('online-modes');
-        // Nettoyer complètement la div online-modes pour éviter tout doublon
-        while (onlineModesDiv.firstChild) {
-            onlineModesDiv.removeChild(onlineModesDiv.firstChild);
-        }
-        if (!document.getElementById('online-mode-buttons')) {
-            const modeBtnsDiv = document.createElement('div');
-            modeBtnsDiv.id = 'online-mode-buttons';
-            modeBtnsDiv.className = 'mode-buttons';
-            // Bouton PvP
-            const pvpBtn = document.createElement('button');
-            pvpBtn.id = 'online-pvp-btn';
-            pvpBtn.className = 'mode-btn active';
-            pvpBtn.textContent = 'Online PvP';
-            pvpBtn.onclick = () => {
-                this.setOnlineGameMode('pvp');
-            };
-            // Bouton IA vs IA
-            const iaVsIaBtn = document.createElement('button');
-            iaVsIaBtn.id = 'ia-vs-ia-btn';
-            iaVsIaBtn.className = 'mode-btn';
-            iaVsIaBtn.textContent = 'IA vs IA (hard)';
-            iaVsIaBtn.onclick = () => {
-                this.setOnlineGameMode('ia-vs-ia');
-            };
-            modeBtnsDiv.appendChild(pvpBtn);
-            modeBtnsDiv.appendChild(iaVsIaBtn);
-            onlineModesDiv.appendChild(modeBtnsDiv);
-        }
+        // Cette méthode n'est plus nécessaire avec la nouvelle architecture
+        console.log('showOnlineModeButtons - method deprecated');
     }
 
     setOnlineGameMode(mode) {
-        document.querySelectorAll('#online-mode-buttons .mode-btn').forEach(b => b.classList.remove('active'));
-        if (mode === 'pvp') {
-            document.getElementById('online-pvp-btn').classList.add('active');
-            this.gameMode = 'pvp';
-            this.resetGame();
-        } else if (mode === 'ia-vs-ia') {
-            document.getElementById('ia-vs-ia-btn').classList.add('active');
-            this.gameMode = 'ia-vs-ia';
-            this.resetGame();
-            // Si on est client (P2), envoyer le code 0 automatiquement
-            if (this.networkManager && this.networkManager.isConnected && this.networkManager.role === 'P2') {
-                this.networkManager.sendInitGame();
-                this.startInitGameRetry();
-            }
-        }
+        // Cette méthode n'est plus nécessaire avec la nouvelle architecture
+        console.log('setOnlineGameMode - method deprecated');
+        this.gameMode = mode;
+        this.resetGame();
     }
 
     // Handles clicks on the game board cells
@@ -626,22 +588,39 @@ class OthelloGame {
         await new Promise(resolve => setTimeout(resolve, 400));
 
         let move;
+        console.log('makeAIMove: gameMode =', this.gameMode);
+        
         switch (this.gameMode) {
             case 'ai-easy':
+                console.log('Utilisation de l\'IA easy');
                 move = this.getRandomMove();
                 break;
             case 'ai-medium':
+                console.log('Utilisation de l\'IA medium');
                 move = this.getMediumAIMove();
                 break;
             case 'ai-hard':
-                const enhancedAI = new EnhancedAI(this);
-                move = enhancedAI.getMove();
+                console.log('Utilisation de l\'IA hard');
+                try {
+                    const enhancedAI = new EnhancedAI(this);
+                    console.log('EnhancedAI créée, calcul du coup...');
+                    move = enhancedAI.getMove();
+                    console.log('Coup calculé par l\'IA hard:', move);
+                } catch (error) {
+                    console.error('Erreur lors du calcul de l\'IA hard:', error);
+                    // Fallback vers l'IA medium
+                    console.log('Fallback vers l\'IA medium');
+                    move = this.getMediumAIMove();
+                }
                 break;
             default:
+                console.log('Mode IA non reconnu:', this.gameMode);
                 move = null;
         }
 
+        console.log('Coup final choisi:', move);
         this.isAIThinking = false;
+        
         if (move) {
             await this.executeMoveAndAnimate(move.row, move.col);
             this.gameStatusMessageElement.textContent = "Your turn";
@@ -704,25 +683,98 @@ class OthelloGame {
     getMediumAIMove() {
         const moves = Array.from(this.validMoves).map(move => {
             const [row, col] = move.split(',').map(Number);
-            return { 
-                row, 
-                col, 
-                score: this.evaluateMoveMedium(row, col) 
-            };
+            return { row, col };
         });
 
         if (moves.length === 0) return null;
 
-        // 80% du temps, choisir le meilleur coup
-        if (Math.random() < 0.8) {
-            return moves.reduce((best, move) => 
-                move.score > best.score ? move : best
-            , moves[0]);
+        let bestMove = null;
+        let bestScore = -Infinity;
+
+        // Medium AI : minimax avec profondeur 4
+        for (const move of moves) {
+            const score = this.evaluateMoveWithMinimax(move.row, move.col, 4);
+            if (score > bestScore) {
+                bestScore = score;
+                bestMove = move;
+            }
         }
-        // 20% du temps, coup aléatoire parmi les 3 meilleurs coups
-        moves.sort((a, b) => b.score - a.score);
-        const topMoves = moves.slice(0, Math.min(3, moves.length));
-        return topMoves[Math.floor(Math.random() * topMoves.length)];
+
+        return bestMove;
+    }
+
+    evaluateMoveWithMinimax(row, col, maxDepth) {
+        // Créer une copie du plateau
+        const boardCopy = this.board.map(row => [...row]);
+        
+        // Appliquer le coup
+        const piecesToFlip = this.getPiecesToFlipForBoard(boardCopy, row, col, this.currentPlayer);
+        boardCopy[row][col] = this.currentPlayer;
+        for (const [r, c] of piecesToFlip) {
+            boardCopy[r][c] = this.currentPlayer;
+        }
+
+        // Utiliser minimax pour évaluer
+        return this.minimax(boardCopy, maxDepth - 1, false, -Infinity, Infinity, this.currentPlayer);
+    }
+
+    minimax(board, depth, isMaximizing, alpha, beta, originalPlayer) {
+        if (depth === 0) {
+            return this.evaluatePositionAdvanced(board, originalPlayer);
+        }
+
+        const currentPlayer = isMaximizing ? originalPlayer : (originalPlayer === 'black' ? 'white' : 'black');
+        const validMoves = this.getValidMovesForBoard(board, currentPlayer);
+
+        if (validMoves.length === 0) {
+            // Pas de coups valides, passer le tour
+            const opponent = currentPlayer === 'black' ? 'white' : 'black';
+            const opponentMoves = this.getValidMovesForBoard(board, opponent);
+            
+            if (opponentMoves.length === 0) {
+                // Fin de partie
+                return this.evaluatePositionAdvanced(board, originalPlayer);
+            }
+            
+            // Passer le tour
+            return this.minimax(board, depth - 1, !isMaximizing, alpha, beta, originalPlayer);
+        }
+
+        if (isMaximizing) {
+            let maxScore = -Infinity;
+            for (const move of validMoves) {
+                const newBoard = board.map(row => [...row]);
+                const piecesToFlip = this.getPiecesToFlipForBoard(newBoard, move.row, move.col, currentPlayer);
+                newBoard[move.row][move.col] = currentPlayer;
+                for (const [r, c] of piecesToFlip) {
+                    newBoard[r][c] = currentPlayer;
+                }
+                
+                const score = this.minimax(newBoard, depth - 1, false, alpha, beta, originalPlayer);
+                maxScore = Math.max(maxScore, score);
+                alpha = Math.max(alpha, score);
+                
+                if (beta <= alpha) break; // Élagage alpha-beta
+            }
+            return maxScore;
+        } else {
+            let minScore = Infinity;
+            for (const move of validMoves) {
+                const newBoard = board.map(row => [...row]);
+                const piecesToFlip = this.getPiecesToFlipForBoard(newBoard, move.row, move.col, currentPlayer);
+                newBoard[move.row][move.col] = currentPlayer;
+                for (const [r, c] of piecesToFlip) {
+                    newBoard[r][c] = currentPlayer;
+                }
+                
+                const score = this.minimax(newBoard, depth - 1, true, alpha, beta, originalPlayer);
+                minScore = Math.min(minScore, score);
+                beta = Math.min(beta, score);
+                
+                if (beta <= alpha) break; // Élagage alpha-beta
+            }
+            return minScore;
+        }
     }
 
     evaluateMoveMedium(row, col) {
@@ -761,42 +813,38 @@ class OthelloGame {
     }
 
     getPiecesToFlip(row, col) {
-        console.log(`Getting pieces to flip for move at ${row},${col}`);
-        const piecesToFlip = [];
+        // Retourne les coordonnées des pièces à retourner pour le joueur actuel
+        return this.getPiecesToFlipForColor(row, col, this.currentPlayer);
+    }
+
+    getPiecesToFlipForColor(row, col, player) {
+        // Retourne les coordonnées des pièces à retourner pour une couleur donnée
         const directions = [
             [-1, -1], [-1, 0], [-1, 1],
             [0, -1],           [0, 1],
             [1, -1],  [1, 0],  [1, 1]
         ];
-
+        
+        let piecesToFlip = [];
+        const opponent = player === 'black' ? 'white' : 'black';
+        
         for (const [dx, dy] of directions) {
+            let tempPieces = [];
             let x = row + dx;
             let y = col + dy;
-            const tempPieces = [];
-            let foundOpponent = false;
-
+            
             while (x >= 0 && x < 8 && y >= 0 && y < 8) {
-                if (this.board[x][y] === null) {
+                if (this.board[x][y] === null) break;
+                if (this.board[x][y] === player) {
+                    piecesToFlip.push(...tempPieces);
                     break;
                 }
-                
-                if (this.board[x][y] === this.currentPlayer) {
-                    if (foundOpponent) {
-                        console.log(`Found pieces to flip in direction ${dx},${dy}:`, tempPieces);
-                        piecesToFlip.push(...tempPieces);
-                    }
-                    break;
-                } else {
-                    foundOpponent = true;
-                    tempPieces.push([x, y]);
-                }
-                
+                tempPieces.push([x, y]);
                 x += dx;
                 y += dy;
             }
         }
-
-        console.log("All pieces to flip:", piecesToFlip);
+        
         return piecesToFlip;
     }
 
@@ -992,6 +1040,29 @@ class OthelloGame {
                 cell.classList.remove('hint');
             }, 1500);
         }
+    }
+
+    getHardAIMove() {
+        if (this.validMoves.size === 0) return null;
+        
+        const moves = Array.from(this.validMoves).map(move => {
+            const [row, col] = move.split(',').map(Number);
+            return { row, col };
+        });
+
+        // Utiliser la même logique que l'IA Enhanced
+        let bestMove = null;
+        let bestScore = -Infinity;
+
+        for (const move of moves) {
+            const score = this.evaluateMoveMedium(move.row, move.col);
+            if (score > bestScore) {
+                bestScore = score;
+                bestMove = move;
+            }
+        }
+
+        return bestMove;
     }
 
     negaScout(board, depth, alpha, beta, player) {
@@ -1212,6 +1283,11 @@ class OthelloGame {
                 this.serverStatusElement.textContent = isServer ? "Server (Black)" : "Client (White)";
             }
         };
+        // Handle moves
+        this.networkManager.on(1, this.onOpponentMoveReceived.bind(this));
+        
+        // Handle game over
+        this.networkManager.on(2, this.onGameEnded.bind(this));
     }
 
     setupSocketListeners() {
@@ -1246,28 +1322,31 @@ class OthelloGame {
             if (this.playerRoleElement) {
                 this.playerRoleElement.textContent = `Your role: ${role} (${role === 'P1' ? 'Black' : 'White'})`;
             }
-            this.gameStatusMessageElement.textContent = `Role assigned: ${role}. Waiting for opponent...`;
+            this.gameStatusMessageElement.textContent = `Role assigned: ${role}. Waiting for game to start...`;
+            
             if (role === 'P1') {
-                // P1 commence, plateau activé
+                // P1 (Black) - attend l'initialisation par P2, puis joue le premier coup
+                console.log("P1 (Black) role assigned - waiting for P2 to initialize game");
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) {
-                    boardElement.style.pointerEvents = 'auto';
+                    boardElement.style.pointerEvents = 'none'; // Désactivé jusqu'à game_ready
                 }
-                this.gameStatusMessageElement.textContent = "Game started! Your turn (Black).";
                 this.initGameButton.style.display = 'none';
-            } else {
-                // P2 attend, plateau désactivé
+            } else if (role === 'P2') {
+                // P2 (White) - NetworkManager enverra automatiquement le code 0
+                console.log("P2 (White) role assigned - NetworkManager will send code 0 automatically");
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) {
-                    boardElement.style.pointerEvents = 'none';
+                    boardElement.style.pointerEvents = 'none'; // Désactivé jusqu'à que P1 joue
                 }
-                this.gameStatusMessageElement.textContent = "Game started! Waiting for opponent's move...";
                 this.initGameButton.style.display = 'none';
             }
         });
+        
         this.networkManager.socket.on('game_ready', (data) => {
             const message = data.message;
             const role = data.role;
+            console.log('Game ready received:', message, 'Role:', role);
             this.gameStatusMessageElement.textContent = message;
 
             if (!this.networkManager.role && role) {
@@ -1277,21 +1356,40 @@ class OthelloGame {
                 }
             }
 
+            // Reset game state for both players
+            this.initializeBoard();
+            this.currentPlayer = 'black'; // Black always starts
+            document.getElementById('current-player').textContent = 'Black';
+            this.updateValidMoves();
+            this.hasReceivedFirstMove = true;
+            this.stopInitGameRetry();
+
+            // FORCE IA vs IA MODE FOR ONLINE
+            this.gameMode = 'ia-vs-ia';
+            console.log('FORCED IA vs IA mode for online game');
+
             if (this.networkManager.role === 'P1') {
-                // P1 commence, plateau activé
+                // P1 (Black) commence - FORCE AI TRIGGER
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) {
-                    boardElement.style.pointerEvents = 'auto';
+                    boardElement.style.pointerEvents = 'none'; // Block human interaction
                 }
-                this.gameStatusMessageElement.textContent = "Game started! Your turn (Black).";
+                this.gameStatusMessageElement.textContent = "IA vs IA - Black AI thinking...";
                 this.initGameButton.style.display = 'none';
+                
+                // IMMEDIATE AI TRIGGER FOR P1
+                console.log('P1 (Black) - FORCING IMMEDIATE AI MOVE');
+                setTimeout(() => {
+                    console.log('P1 AI TRIGGER FIRED');
+                    this.makeNetworkAIMoveWithTimeout();
+                }, 100);
             } else if (this.networkManager.role === 'P2') {
-                // P2 attend, plateau désactivé
+                // P2 (White) attend le premier coup de P1 (Black)
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) {
                     boardElement.style.pointerEvents = 'none';
                 }
-                this.gameStatusMessageElement.textContent = "Game started! Waiting for opponent's move...";
+                this.gameStatusMessageElement.textContent = "IA vs IA - Waiting for Black AI...";
                 this.initGameButton.style.display = 'none';
             }
         });
@@ -1357,114 +1455,95 @@ class OthelloGame {
         }
     }
 
-    async onOpponentMoveReceived(move, playerProtocol, boardJson) {
-        console.log('[Network Callback] onOpponentMoveReceived', new Date().toLocaleTimeString(), move, playerProtocol, boardJson);
+    async onOpponentMoveReceived(move, playerWhoMadeTheMoveProtocol) { // playerWhoMadeTheMoveProtocol is 'B' or 'W'
+        console.log(`[Game Event] Processing opponent's move. Move: ${move}, Made by: ${playerWhoMadeTheMoveProtocol}`);
         this.lastMoveTimestamp = Date.now();
         
-        // Clear any pending AI timeout since we received a response
-        this.clearNetworkAITimeout();
+        this.clearNetworkAITimeout(); // Clear any pending AI timeout since a move (opponent or our AI via server) was processed
         this.isNetworkAIThinking = false;
         
-        // Arrêter le retry d'init dès qu'on reçoit ce message
-        this.hasReceivedFirstMove = true;
-        this.stopInitGameRetry();
+        this.hasReceivedFirstMove = true; // Mark that network activity is happening
+        this.stopInitGameRetry(); // Stop retrying to initialize game if this was pending
 
-        if (boardJson) {
-            // LOG: Plateau local avant synchro
-            console.log('[SYNC] Plateau local AVANT synchro:', new Date().toLocaleTimeString(), JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-            this.board = JSON.parse(boardJson);
+        const opponentColor = playerWhoMadeTheMoveProtocol === 'B' ? 'black' : 'white';
+        const opponentColorDisplay = playerWhoMadeTheMoveProtocol === 'B' ? 'Black' : 'White';
+
+        if (move === 'NONE') {
+            // Player passed - just switch turns
+            console.log(`[Game Event] ${opponentColorDisplay} passed`);
+            this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+            this.gameStatusMessageElement.textContent = `${opponentColorDisplay} passed. It's ${this.currentPlayer}'s turn.`;
+        } else {
+            // Apply the actual move to the local board
+            console.log(`[Game Event] Applying ${opponentColorDisplay} move: ${move}`);
             
-            // Handle NONE move (opponent passed)
-            if (move === 'NONE') {
-                console.log('[SYNC] Opponent sent NONE - they passed their turn');
-                // The server has already switched the turn, so currentPlayer should be us
-                const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-                this.currentPlayer = localPlayerColor;
-                
-                console.log('[SYNC] Turn passed to us after opponent NONE move');
-                document.getElementById('current-player').textContent = localPlayerColor === 'black' ? 'Black' : 'White';
-                this.updateValidMoves();
-                this.updateScores();
-                
-                // Update UI - it's our turn now
-                const boardElement = document.getElementById('game-board');
-                if (boardElement) boardElement.style.pointerEvents = 'auto';
-                this.gameStatusMessageElement.textContent = "Opponent passed. Your turn!";
-                
-                // Check for game over first
-                if (this.checkGameOver()) {
-                    console.log('[onOpponentMoveReceived] Game Over detected after processing move.');
-                    return;
-                }
-
-                // IA vs IA online: trigger AI move if it's our turn
-                if (this.gameMode === 'ia-vs-ia') {
-                    console.log('[SYNC][PRE-IA] Triggering AI move:', new Date().toLocaleTimeString(), 'currentPlayer:', this.currentPlayer, 'localPlayerColor:', localPlayerColor, 'validMoves.size:', this.validMoves.size);
-                    if (this.validMoves.size > 0) {
-                        // Use a delay to ensure UI updates are processed
-                        setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 200);
-                    } else {
-                        // No valid moves for us - immediately trigger timeout to check turn passing
-                        console.log('[SYNC][PRE-IA] No valid moves for us. Triggering immediate timeout check...');
-                        setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 100);
-                    }
-                }
+            // Convert move notation (e.g., "D3") to coordinates
+            const col = move.charCodeAt(0) - 65; // A=0, B=1, etc.
+            const row = parseInt(move[1]) - 1;    // 1=0, 2=1, etc.
+            
+            // Force apply the move since server validated it
+            this.board[row][col] = opponentColor;
+            
+            // Get pieces to flip for the opponent's move
+            const flips = this.getPiecesToFlipForColor(row, col, opponentColor);
+            for (const [flipRow, flipCol] of flips) {
+                this.board[flipRow][flipCol] = opponentColor;
             }
             
-            // Determine the current player based on server state for normal moves
-            // The playerProtocol indicates who just played, so next player is the opposite
-            const lastPlayerColor = playerProtocol === 'B' ? 'black' : 'white';
-            this.currentPlayer = lastPlayerColor === 'black' ? 'white' : 'black';
-
-            // LOG: Plateau local APRES synchro
-            console.log('[SYNC] Plateau local APRES synchro:', new Date().toLocaleTimeString(), JSON.parse(JSON.stringify(this.board)), 'currentPlayer:', this.currentPlayer);
-            console.log('[SYNC] currentPlayer mis à jour après réception:', new Date().toLocaleTimeString(), this.currentPlayer, 'role local:', this.networkManager.role);
-
-            // Update UI and valid moves based on the new state
-            this.renderBoard();
-            this.updateValidMoves();
-
-            // Determine local player color and update UI accordingly
-            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
-            const isMyTurn = this.currentPlayer === localPlayerColor;
+            // Switch to next player
+            this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
             
-            // Update UI based on turn
-            const boardElement = document.getElementById('game-board');
-            if (isMyTurn && this.validMoves.size > 0) {
-                if (boardElement) boardElement.style.pointerEvents = 'auto';
+            // Update UI
+            this.renderBoard();
+            this.updateScores();
+            this.updateValidMoves();
+            
+            console.log(`[Game Event] Successfully applied move ${move} for ${opponentColorDisplay}`);
+        }
+
+        // Determine if it's the current client's turn (human or AI)
+        const myPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+        const isMyTurnNow = this.currentPlayer === myPlayerColor;
+
+        const boardElement = document.getElementById('game-board');
+        if (isMyTurnNow) {
+            if (this.validMoves.size > 0) {
+                if (boardElement) boardElement.style.pointerEvents = 'auto'; // Enable board for human or AI
                 this.gameStatusMessageElement.textContent = "Your turn!";
             } else {
-                if (boardElement) boardElement.style.pointerEvents = 'none';
-                if (this.validMoves.size === 0) {
-                    this.gameStatusMessageElement.textContent = `No valid moves. Waiting...`;
-                } else {
-                    this.gameStatusMessageElement.textContent = "Waiting for opponent's move...";
-                }
-            }
-
-            // Check for game over first
-            if (this.checkGameOver()) {
-                console.log('[onOpponentMoveReceived] Game Over detected after processing move.');
-                this.renderBoard();
-                return;
-            }
-
-            // IA vs IA online: trigger AI move if it's our turn
-            if (this.gameMode === 'ia-vs-ia' && isMyTurn) {
-                console.log('[SYNC][PRE-IA] Triggering AI move:', new Date().toLocaleTimeString(), 'currentPlayer:', this.currentPlayer, 'localPlayerColor:', localPlayerColor, 'validMoves.size:', this.validMoves.size);
-                if (this.validMoves.size > 0) {
-                    // Use a delay to ensure UI updates are processed
-                    setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 200);
-                } else {
-                    // No valid moves for us - immediately trigger timeout to check turn passing
-                    console.log('[SYNC][PRE-IA] No valid moves for us. Triggering immediate timeout check...');
-                    setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 100);
+                // No valid moves for me, but it's my turn (e.g., I must pass, or AI will send NONE)
+                if (boardElement) boardElement.style.pointerEvents = 'none'; // Can't click if no valid moves
+                this.gameStatusMessageElement.textContent = `No valid moves for ${this.currentPlayer}. Waiting for AI to pass or server to switch turn.`;
+                // If it's AI vs AI, and it's our AI's turn but no moves, it should send 'NONE'
+                if (this.gameMode === 'ia-vs-ia') {
+                     console.log(`[${this.currentPlayer.toUpperCase()} AI] No valid moves. Will attempt to send NONE.`);
+                     // AI will realize it has no moves and its makeNetworkAIMoveWithTimeout will handle sending NONE
+                     setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 300); // Slightly longer delay for clarity
                 }
             }
         } else {
-            console.warn('Received move without boardJson. This fallback logic might be a source of desync.');
-            this.networkManager.log(`Received move without boardJson: ${move}. State may be inconsistent.`, 'warning');
-            this.gameStatusMessageElement.textContent = "Received move with incomplete data. Game state may be inconsistent.";
+            // Not my turn
+            if (boardElement) boardElement.style.pointerEvents = 'none';
+            this.gameStatusMessageElement.textContent = `Waiting for ${this.currentPlayer}'s move...`;
+        }
+        
+        // Check for game over *after* all state is settled and UI reflects whose turn it is
+        if (this.checkGameOver()) {
+            console.log('[onOpponentMoveReceived] Game Over detected.');
+            // checkGameOver internally calls showGameOver, which should handle final UI and onGameEnded if applicable.
+            return; 
+        }
+
+        // AI vs AI logic: If it's our AI's turn now and there are moves
+        if (this.gameMode === 'ia-vs-ia' && isMyTurnNow && this.validMoves.size > 0) {
+            console.log(`[${this.currentPlayer.toUpperCase()} AI] FORCING IMMEDIATE AI TRIGGER! Valid moves: ${this.validMoves.size}`);
+            // IMMEDIATE TRIGGER - NO DELAY
+            this.makeNetworkAIMoveWithTimeout();
+        } else if (this.gameMode === 'ia-vs-ia' && isMyTurnNow && this.validMoves.size === 0) {
+            console.log(`[${this.currentPlayer.toUpperCase()} AI] No valid moves - sending NONE immediately`);
+            // IMMEDIATE NONE SEND
+            const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
+            this.networkManager.sendMove('NONE', playerProtocol);
         }
     }
 
@@ -1740,41 +1819,32 @@ class OthelloGame {
             return;
         }
         
-        // Check if AI has any valid moves
-        if (this.validMoves.size === 0) {
-            console.log('[makeNetworkAIMove] No valid moves for', this.currentPlayer, '. Sending NONE move.');
-            this.isNetworkAIThinking = false;
-            this.clearNetworkAITimeout();
-            
-            // Send NONE move according to protocol
-            const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
-            console.log('[makeNetworkAIMove] AI (for', this.currentPlayer, ') sending NONE move', new Date().toLocaleTimeString());
-            this.networkManager.sendMove('NONE', playerProtocol);
-            return;
-        }
-
+        console.log('[makeNetworkAIMove] STARTING AI CALCULATION FOR', this.currentPlayer.toUpperCase());
         this.isNetworkAIThinking = true;
-        console.log('[makeNetworkAIMove] AI (for', this.currentPlayer, ') is calculating move...', new Date().toLocaleTimeString());
 
         try {
-            // Add a small delay for AI "thinking" time
-            await new Promise(resolve => setTimeout(resolve, 300));
-            
-            const enhancedAI = new EnhancedAI(this);
-            const move = enhancedAI.getMove();
-
-            if (move && this.isNetworkAIThinking) { // Double-check we're still supposed to be thinking
-                const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
+            // Check if AI has any valid moves
+            if (this.validMoves.size === 0) {
+                console.log('[makeNetworkAIMove] No valid moves for', this.currentPlayer, '- sending NONE');
                 const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
-                console.log('[makeNetworkAIMove] AI (for', this.currentPlayer, ') sending move:', moveStr, new Date().toLocaleTimeString());
-                this.networkManager.sendMove(moveStr, playerProtocol);
-                // isNetworkAIThinking will be reset when server responds or timeout occurs
-            } else if (!move) {
-                console.warn('[makeNetworkAIMove] AI (for', this.currentPlayer, ') returned no move, but validMoves > 0. No message sent.', new Date().toLocaleTimeString());
+                this.networkManager.sendMove('NONE', playerProtocol);
                 this.isNetworkAIThinking = false;
                 this.clearNetworkAITimeout();
+                return;
+            }
+
+            // Use the SIMPLEST AI for immediate response
+            console.log('[makeNetworkAIMove] Getting random move for immediate response');
+            const move = this.getRandomMove();
+
+            if (move && this.isNetworkAIThinking) {
+                const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
+                const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
+                console.log('[makeNetworkAIMove] SENDING MOVE IMMEDIATELY:', moveStr, 'for', this.currentPlayer);
+                this.networkManager.sendMove(moveStr, playerProtocol);
+                // Keep isNetworkAIThinking true until server responds
             } else {
-                console.log('[makeNetworkAIMove] AI thinking was cancelled before sending move.');
+                console.warn('[makeNetworkAIMove] No move generated');
                 this.isNetworkAIThinking = false;
                 this.clearNetworkAITimeout();
             }
@@ -1873,32 +1943,28 @@ class OthelloGame {
 }
 
 // Démarrer le jeu lorsque la page est chargée
-document.addEventListener('DOMContentLoaded', () => {
-    new OthelloGame();
+document.addEventListener('DOMContentLoaded', function() {
+    console.log('DOM chargé, initialisation du jeu...');
+    othelloGame = new OthelloGame();
+    window.othelloGame = othelloGame; // Rendre l'instance accessible globalement
 });
 
 // Gestion du thème
-const themeBtn = document.getElementById('theme-btn');
-let themeState = 'light'; // 'light', 'dark', ou 'custom'
-
 function toggleTheme() {
-    switch(themeState) {
-        case 'light':
-            themeState = 'dark';
-            document.body.setAttribute('data-theme', 'dark');
-            themeBtn.textContent = '🌙 Thème';
-            break;
-        case 'dark':
-            themeState = 'custom';
-            document.body.setAttribute('data-theme', 'custom');
-            themeBtn.textContent = '🎨 Thème';
-            break;
-        case 'custom':
-            themeState = 'light';
-            document.body.setAttribute('data-theme', 'light');
-            themeBtn.textContent = '☀️ Thème';
-            break;
+    const themeBtn = document.getElementById('theme-btn');
+    const body = document.body;
+    
+    if (!body.hasAttribute('data-theme') || body.getAttribute('data-theme') === 'light') {
+        body.setAttribute('data-theme', 'dark');
+        if (themeBtn) themeBtn.textContent = '🌙 Thème';
+    } else if (body.getAttribute('data-theme') === 'dark') {
+        body.setAttribute('data-theme', 'custom');
+        if (themeBtn) themeBtn.textContent = '🎨 Thème';
+    } else {
+        body.setAttribute('data-theme', 'light');
+        if (themeBtn) themeBtn.textContent = '☀️ Thème';
     }
 }
 
-themeBtn.addEventListener('click', toggleTheme); 
+// Créer une instance globale du jeu quand le DOM est chargé
+let othelloGame;

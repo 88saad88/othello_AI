@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Othello - Solo Mode Options</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div class="header-nav">
+            <button onclick="window.location.href='/'" class="nav-btn">← Back to Menu</button>
+            <h1>Solo Mode</h1>
+        </div>
+        
+        <div class="mode-selection">
+            <h2>Choose Your Opponent</h2>
+            <p>Select who you want to play against in solo mode.</p>
+            
+            <div class="option-grid">
+                <div class="option-card" onclick="startGame('pvp')">
+                    <div class="option-icon">👥</div>
+                    <h3>Player vs Player</h3>
+                    <p>Play against another human player on the same device</p>
+                    <button class="select-btn">Play Local PvP</button>
+                </div>
+                
+                <div class="option-card" onclick="startGame('easy')">
+                    <div class="option-icon">🤖</div>
+                    <h3>Easy AI</h3>
+                    <p>Perfect for beginners. The AI makes simple moves and is easy to beat</p>
+                    <button class="select-btn">Play vs Easy AI</button>
+                </div>
+                
+                <div class="option-card" onclick="startGame('medium')">
+                    <div class="option-icon">🎯</div>
+                    <h3>Medium AI</h3>
+                    <p>Good challenge for intermediate players. Smarter strategy and tactics</p>
+                    <button class="select-btn">Play vs Medium AI</button>
+                </div>
+                
+                <div class="option-card" onclick="startGame('hard')">
+                    <div class="option-icon">🧠</div>
+                    <h3>Hard AI</h3>
+                    <p>Expert level AI with advanced algorithms. Are you ready for the challenge?</p>
+                    <button class="select-btn">Play vs Hard AI</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function startGame(mode) {
+            // Store the selected mode and redirect to game
+            sessionStorage.setItem('gameMode', mode);
+            window.location.href = '/solo/game';
+        }
+    </script>
+</body>
+</html> 

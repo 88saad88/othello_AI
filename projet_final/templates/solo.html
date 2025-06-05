@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Othello - Solo Mode</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div class="header-nav">
+            <button onclick="window.location.href='/'" class="nav-btn">← Back to Menu</button>
+            <h1>Othello - Solo Mode</h1>
+        </div>
+        
+        <div class="game-info">
+            <div class="score">
+                <div class="player black">Black: <span id="black-score">2</span></div>
+                <div class="player white">White: <span id="white-score">2</span></div>
+            </div>
+            <div class="current-player">Current player: <span id="current-player">Black</span></div>
+        </div>
+
+        <div class="game-modes" id="solo-modes">
+            <button id="pvp-btn" class="mode-btn active">Player vs Player</button>
+            <button id="ai-easy-btn" class="mode-btn">Easy AI</button>
+            <button id="ai-medium-btn" class="mode-btn">Medium AI</button>
+            <button id="ai-hard-btn" class="mode-btn">Hard AI</button>
+        </div>
+
+        <div class="board-container">
+            <div class="coordinates letters">
+                <div>A</div><div>B</div><div>C</div><div>D</div><div>E</div><div>F</div><div>G</div><div>H</div>
+            </div>
+            <div class="board-wrapper">
+                <div class="coordinates numbers left">
+                    <div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div>
+                </div>
+                <div class="board" id="game-board">
+                    <!-- Board will be generated dynamically in JavaScript -->
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="sound-btn">🔊 Son</button>
+            <button id="mute-btn">🔇 Mute</button>
+            <button id="voice-btn">🎤 Voix</button>
+            <button id="stop-voice-btn">⏹️ Stop Voix</button>
+            <button id="restart-btn">🔄 Restart</button>
+            <button id="undo-btn">↶ Undo</button>
+            <button id="hint-btn">💡 Hint</button>
+            <button id="theme-btn">🎨 Theme</button>
+        </div>
+
+        <div class="game-status">
+            <div id="status-message">Choose your opponent and start playing!</div>
+            <div id="game-status-message"></div>
+        </div>
+
+        <div class="move-history" id="move-history">
+            <!-- Move history will be displayed here -->
+        </div>
+
+        <!-- Hidden elements for JavaScript compatibility -->
+        <div style="display: none;">
+            <div id="player-role"></div>
+            <div id="server-status"></div>
+            <div id="comms-log"></div>
+            <div id="network-log"></div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+</body>
+</html> 

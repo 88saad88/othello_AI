@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Othello - Solo Game</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="{{ url_for('static', filename='js/network.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
+</head>
+<body>
+    <div class="container">
+        <div class="header-nav">
+            <button onclick="window.location.href='/solo'" class="nav-btn">← Back to Options</button>
+            <h1 id="game-title">Othello - Solo Game</h1>
+        </div>
+        
+        <div class="game-info">
+            <div class="score">
+                <div class="player black">Black: <span id="black-score">2</span></div>
+                <div class="player white">White: <span id="white-score">2</span></div>
+            </div>
+            <div class="current-player">Current player: <span id="current-player">Black</span></div>
+            <div id="game-mode-display" class="game-mode-info"></div>
+        </div>
+
+        <div class="board-container">
+            <div class="coordinates letters">
+                <div>A</div><div>B</div><div>C</div><div>D</div><div>E</div><div>F</div><div>G</div><div>H</div>
+            </div>
+            <div class="board-wrapper">
+                <div class="coordinates numbers left">
+                    <div>1</div><div>2</div><div>3</div><div>4</div><div>5</div><div>6</div><div>7</div><div>8</div>
+                </div>
+                <div class="board" id="game-board">
+                    <!-- Board will be generated dynamically in JavaScript -->
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="sound-btn">🔊 Son</button>
+            <button id="mute-btn">🔇 Mute</button>
+            <button id="voice-btn">🎤 Voix</button>
+            <button id="stop-voice-btn">⏹️ Stop Voix</button>
+            <button id="restart-btn">🔄 Restart</button>
+            <button id="undo-btn">↶ Undo</button>
+            <button id="hint-btn">💡 Hint</button>
+            <button id="theme-btn">🎨 Theme</button>
+        </div>
+
+        <div class="game-status">
+            <div id="status-message">Game starting...</div>
+            <div id="game-status-message"></div>
+        </div>
+
+        <div class="move-history" id="move-history">
+            <!-- Move history will be displayed here -->
+        </div>
+
+        <!-- Hidden elements for JavaScript compatibility -->
+        <div style="display: none;">
+            <div id="player-role"></div>
+            <div id="server-status"></div>
+            <div id="comms-log"></div>
+            <div id="network-log"></div>
+            <div id="solo-modes"></div>
+            <div id="online-modes"></div>
+            <!-- Boutons pour la compatibilité avec le JS existant -->
+            <button id="pvp-btn"></button>
+            <button id="ai-easy-btn"></button>
+            <button id="ai-medium-btn"></button>
+            <button id="ai-hard-btn"></button>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+    <script>
+        // Initialize the game based on selected mode
+        document.addEventListener('DOMContentLoaded', function() {
+            const gameMode = sessionStorage.getItem('gameMode') || 'pvp';
+            const gameModeDisplay = document.getElementById('game-mode-display');
+            const gameTitle = document.getElementById('game-title');
+            
+            // Update UI based on game mode
+            switch(gameMode) {
+                case 'pvp':
+                    gameModeDisplay.textContent = 'Mode: Player vs Player';
+                    gameTitle.textContent = 'Othello - Local PvP';
+                    break;
+                case 'easy':
+                    gameModeDisplay.textContent = 'Mode: vs Easy AI';
+                    gameTitle.textContent = 'Othello - vs Easy AI';
+                    break;
+                case 'medium':
+                    gameModeDisplay.textContent = 'Mode: vs Medium AI';
+                    gameTitle.textContent = 'Othello - vs Medium AI';
+                    break;
+                case 'hard':
+                    gameModeDisplay.textContent = 'Mode: vs Hard AI';
+                    gameTitle.textContent = 'Othello - vs Hard AI';
+                    break;
+            }
+            
+            // Trigger the appropriate game mode in the existing game.js
+            setTimeout(() => {
+                if (typeof window.othelloGame !== 'undefined') {
+                    // Simulate clicking the appropriate mode button
+                    const modeButtons = {
+                        'pvp': document.getElementById('pvp-btn'),
+                        'easy': document.getElementById('ai-easy-btn'),
+                        'medium': document.getElementById('ai-medium-btn'),
+                        'hard': document.getElementById('ai-hard-btn')
+                    };
+                    
+                    const button = modeButtons[gameMode];
+                    if (button) {
+                        console.log('Activating game mode:', gameMode, 'by clicking button:', button.id);
+                        button.click();
+                    } else {
+                        console.log('No button found for game mode:', gameMode);
+                    }
+                } else {
+                    console.log('othelloGame not yet available');
+                }
+            }, 100);
+        });
+    </script>
+</body>
+</html> 
