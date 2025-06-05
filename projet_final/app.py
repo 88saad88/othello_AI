@@ -6,7 +6,7 @@ import time
 import uuid
 from flask import Flask, render_template, request, jsonify, session
 from flask_socketio import SocketIO, emit
-from othello_engine import GameManager, Player
+from src.othello_engine import GameManager, Player
 
 app = Flask(__name__)
 app.secret_key = 'your_secret_key_here'
@@ -147,23 +147,6 @@ def get_hint():
         'hint': hint_move
     })
 
-@app.route('/api/get-server-ip')
-def get_server_ip():
-    """Get the local IP address of the server"""
-    try:
-        local_ip = get_local_ip()
-        return jsonify({
-            'success': True,
-            'ip': local_ip
-        })
-    except Exception as e:
-        return jsonify({
-            'success': False,
-            'ip': '127.0.0.1',
-            'error': str(e)
-        })
-
-# WebSocket Bridge - Permet aux clients web de se connecter au serveur TCP
 @socketio.on('connect')
 def on_websocket_connect():
     """Handle WebSocket client connection"""
@@ -338,10 +321,75 @@ def convert_json_to_pipe(json_message):
 # Network game functions (TCP server for direct connections)
 def handle_client_connection(client_socket, addr):
     """Handles a single TCP client's connection and all its messages."""
-    # This is the original logic for when our app acts as the server.
-    # It should be reviewed for protocol compliance if used.
-    # ... (The original handle_client_connection logic remains here)
-    pass # Placeholder for brevity
+    print(f"🔗 Client TCP connecté: {addr}")
+    
+    # Add client to connections list
+    client_connections.append(client_socket)
+    
+    # Assign role based on connection order
+    client_index = len(client_connections) - 1
+    role = "P1" if client_index == 0 else "P2"
+    
+    print(f"👤 Rôle assigné au client {addr}: {role}")
+    
+    # Send role assignment according to protocol
+    send_tcp_message(client_socket, f"-1|{role}")
+    
+    buffer = ""
+    
+    try:
+        while True:
+            # Receive data
+            data = client_socket.recv(1024)
+            if not data:
+                print(f"🔌 Client {addr} ({role}) déconnecté")
+                break
+            
+            # Decode and add to buffer
+            buffer += data.decode('utf-8')
+            
+            # Process complete messages (ending with \n)
+            while '\n' in buffer:
+                message, buffer = buffer.split('\n', 1)
+                message = message.strip()
+                
+                if not message:
+                    continue
+                
+                print(f"📨 Message reçu de {addr} ({role}): {message}")
+                
+                # Process message using existing protocol logic
+                response = process_protocol_message(message, role)
+                
+                if response is not None:
+                    if response.startswith("1|"):
+                        # This is a move broadcast - send to all clients
+                        print(f"📡 Diffusion du coup: {response}")
+                        broadcast_to_tcp_clients(response, exclude_socket=client_socket)
+                    elif response.startswith("2|"):
+                        # This is a game end - send to all clients
+                        print(f"🏁 Fin de partie: {response}")
+                        broadcast_to_tcp_clients(response)
+                    else:
+                        # Direct response to sender only
+                        print(f"📤 Réponse à {addr} ({role}): {response}")
+                        send_tcp_message(client_socket, response)
+                
+    except Exception as e:
+        print(f"❌ Erreur avec client {addr} ({role}): {e}")
+        
+    finally:
+        # Clean up
+        print(f"🧹 Nettoyage de la connexion {addr} ({role})")
+        try:
+            client_socket.close()
+        except:
+            pass
+        
+        if client_socket in client_connections:
+            client_connections.remove(client_socket)
+        
+        print(f"📊 Clients restants: {len(client_connections)}")
 
 def send_tcp_message(sock, message):
     """Sends a raw message to a TCP socket, ensuring it ends with a newline."""
@@ -366,13 +414,11 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
     """Broadcast message to all TCP clients except the sender"""
     if not message:
         return
-        
-    message_bytes = message.encode() + b'\n'
     
     for client_socket in client_connections[:]:  # Copy list to avoid modification during iteration
         if client_socket != exclude_socket:
             try:
-                client_socket.send(message_bytes)
+                send_tcp_message(client_socket, message)
             except:
                 # Remove dead connections
                 if client_socket in client_connections:
@@ -447,7 +493,7 @@ def process_protocol_message(message, role):
             # Player skips turn - check if they actually can play
             game = game_instances.get('network_game')
             if game:
-                from othello_engine import Player
+                from src.othello_engine import Player
                 player_enum = Player.BLACK if player == 'B' else Player.WHITE
                 valid_moves = game.board.get_valid_moves(player_enum)
                 if valid_moves:
@@ -482,7 +528,7 @@ def process_protocol_message(message, role):
             game_instances['network_game'] = game
         
         # Make the move
-        from othello_engine import Player
+        from src.othello_engine import Player
         player_enum = Player.BLACK if player == 'B' else Player.WHITE
         
         # Use GameManager's make_move with notation
@@ -709,7 +755,7 @@ def get_opponent(player):
 def is_valid_move(board, row, col, player):
     """Check if move is valid (legacy)"""
     # Convert legacy format to new format
-    from othello_engine import OthelloBoard, Player as EnginePlayer
+    from src.othello_engine import OthelloBoard, Player as EnginePlayer
     
     engine_board = OthelloBoard()
     # Convert board
@@ -725,7 +771,7 @@ def is_valid_move(board, row, col, player):
 
 def get_flips(board, row, col, player):
     """Get pieces to flip (legacy)"""
-    from othello_engine import OthelloBoard, Player as EnginePlayer
+    from src.othello_engine import OthelloBoard, Player as EnginePlayer
     
     engine_board = OthelloBoard()
     # Convert board
@@ -794,6 +840,22 @@ def accept_connections():
                 print(f"Error accepting connections: {e}")
             break
     print("Stopped accepting connections.")
+
+@app.route('/api/get-server-ip')
+def get_server_ip():
+    """Get the local IP address of the server"""
+    try:
+        local_ip = get_local_ip()
+        return jsonify({
+            'success': True,
+            'ip': local_ip
+        })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'ip': '127.0.0.1',
+            'error': str(e)
+        })
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0', port=4322)

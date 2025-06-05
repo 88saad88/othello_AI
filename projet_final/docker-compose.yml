@@ -1,0 +1,39 @@
+version: '3.8'
+
+services:
+  othello-app:
+    build: .
+    ports:
+      - "4322:4322"
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+    volumes:
+      # Monter le code source pour le développement
+      - ./app.py:/app/app.py
+      - ./src:/app/src
+      - ./templates:/app/templates
+      - ./static:/app/static
+    networks:
+      - othello-network
+    restart: unless-stopped
+
+  # Service de développement avec rechargement automatique
+  othello-dev:
+    build: .
+    ports:
+      - "4323:4322"
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+    volumes:
+      - .:/app
+    command: ["python", "app.py"]
+    networks:
+      - othello-network
+    profiles:
+      - dev
+
+networks:
+  othello-network:
+    driver: bridge 

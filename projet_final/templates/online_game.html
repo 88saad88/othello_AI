@@ -172,10 +172,12 @@
                 // Connect the NetworkManager with the game instance
                 if (window.game) {
                     window.game.networkManager = networkManager;
+                    // Setup network handlers via the game instance
+                    window.game.setupNetworkHandlers();
                 }
                 
-                // Setup network event handlers
-                setupNetworkHandlers();
+                // Les handlers de protocole sont maintenant gérés par game.js
+                console.log('[HTML] Network connection established, handlers delegated to game.js');
                 
                 if (onlineRole === 'server') {
                     gameTitle.textContent = 'Othello - Hosting Game';
@@ -226,74 +228,6 @@
                 console.error('NetworkManager not available');
             }
         });
-        
-        function setupNetworkHandlers() {
-            if (!networkManager) return;
-            
-            // Handle role assignment
-            networkManager.on(-1, function(role) {
-                if (role) {
-                    const roleDisplay = document.getElementById('role-display');
-                    roleDisplay.textContent = role === 'P1' ? 'Server (Black - P1)' : 'Client (White - P2)';
-                    
-                    // Forward to the main game instance if available
-                    if (window.game && window.game.networkManager) {
-                        window.game.networkManager.role = role;
-                    }
-                }
-            });
-            
-            // Handle game ready
-            networkManager.on(0, function(message) {
-                const statusMessage = document.getElementById('status-message');
-                statusMessage.textContent = message || 'Game ready!';
-                
-                // Forward to the main game instance if available
-                if (window.game && typeof window.game.onGameInitiatedByOpponent === 'function') {
-                    window.game.onGameInitiatedByOpponent();
-                }
-            });
-            
-            // Handle moves
-            networkManager.on(1, function(move, player) {
-                const statusMessage = document.getElementById('status-message');
-                statusMessage.textContent = `Opponent (${player}) played: ${move}`;
-                
-                // Forward to the main game instance if available
-                if (window.game && typeof window.game.onOpponentMoveReceived === 'function') {
-                    window.game.onOpponentMoveReceived(move, player);
-                }
-            });
-            
-            // Handle game end
-            networkManager.on(2, function(winner) {
-                const statusMessage = document.getElementById('status-message');
-                const winnerText = winner === 'B' ? 'Black' : winner === 'W' ? 'White' : 'Draw';
-                statusMessage.textContent = `Game over! Winner: ${winnerText}`;
-                
-                // Forward to the main game instance if available
-                if (window.game && typeof window.game.onGameEnded === 'function') {
-                    window.game.onGameEnded(winner);
-                }
-            });
-            
-            // Handle errors
-            networkManager.on(-2, function() {
-                document.getElementById('status-message').textContent = 'Internal server error';
-            });
-            
-            networkManager.on(-3, function() {
-                document.getElementById('status-message').textContent = 'Illegal move!';
-            });
-            
-            networkManager.on(-5, function() {
-                document.getElementById('status-message').textContent = 'Message not understood';
-            });
-            
-            networkManager.on(-7, function() {
-                document.getElementById('status-message').textContent = 'Game aborted';
-            });
-        }
         
         function updateGameDisplay(game_state) {
             // Update scores

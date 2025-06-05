@@ -67,13 +67,13 @@ class NetworkManager {
                 if (isServer) {
                     // Server mode: start TCP server first
                     this.startTcpServer().then(() => {
-                        // Then connect to our own TCP server via bridge
+                        // Server connects to its own TCP server via localhost (not external IP)
                         this.connectToTcpServer('localhost', this.tcpPort).then(() => {
                             resolve();
                         }).catch(reject);
                     }).catch(reject);
                 } else {
-                    // Client mode: connect to remote TCP server
+                    // Client mode: connect to remote TCP server using external IP
                     const serverIP = sessionStorage.getItem('serverIP') || 'localhost';
                     const serverPort = parseInt(sessionStorage.getItem('serverPort')) || 4321;
                     
@@ -217,6 +217,16 @@ class NetworkManager {
             return;
         }
 
+        // Handle special internal messages first
+        if (rawMessage === "PLAY_FIRST") {
+            console.log('[NetworkManager] Received PLAY_FIRST trigger');
+            // Trigger P1 to play the first move via a special code
+            if (this.messageHandlers.has(-99)) {
+                this.messageHandlers.get(-99)();
+            }
+            return;
+        }
+
         const parts = rawMessage.split('|');
         const code = parseInt(parts[0]);
 
@@ -225,6 +235,7 @@ class NetworkManager {
                 if (parts.length > 1) {
                     // Role assignment
                     const role = parts[1]; // P1 or P2
+                    console.log(`[NetworkManager] Received role assignment: ${role}`);
                     if (this.messageHandlers.has(-1)) {
                         this.messageHandlers.get(-1)(role);
                     }
@@ -315,7 +326,13 @@ class NetworkManager {
     }
 
     send(message) {
+        console.log('[NetworkManager] send() called with message:', message);
+        
         if (!this.isConnected || !this.wsSocket) {
+            console.error('[NetworkManager] Cannot send message: not connected. State:', {
+                isConnected: this.isConnected,
+                wsSocket: !!this.wsSocket
+            });
             this.log('Cannot send message: not connected', 'error');
             return;
         }
@@ -325,6 +342,7 @@ class NetworkManager {
         switch(message.type) {
             case 'init_game':
                 protocolMessage = '0';
+                console.log('[NetworkManager] Converting init_game to protocol message: 0');
                 break;
             case 'move':
                 protocolMessage = `1|${message.move}|${message.player}`;
@@ -343,8 +361,10 @@ class NetworkManager {
                 return;
         }
 
+        console.log('[NetworkManager] About to emit tcp_send with:', protocolMessage);
         this.log(`Sending protocol message: ${protocolMessage}`, 'info');
         this.wsSocket.emit('tcp_send', { raw_message: protocolMessage + '\n' });
+        console.log('[NetworkManager] tcp_send emitted successfully');
     }
 
     // Getter pour savoir si c'est le tour du joueur
@@ -360,7 +380,13 @@ class NetworkManager {
     }
 
     sendInitGame() {
-        console.log('[NetworkManager] Sending init game message (code 0)');
+        console.log('[NetworkManager] sendInitGame called');
+        console.log('[NetworkManager] Current state:', {
+            isConnected: this.isConnected,
+            wsSocket: !!this.wsSocket,
+            role: this.role
+        });
+        
         this.log('Sending game initialization request...', 'info');
         this.send({ type: 'init_game' });
     }

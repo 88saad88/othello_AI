@@ -1,8 +1,17 @@
-flask==2.0.1
-flask-socketio==5.3.0
-werkzeug==2.0.1
-tensorflow==2.10.0
-numpy==1.21.5
-word2number
-speech_recognition
-sockets 
+# Flask et WebSocket
+flask==3.0.0
+flask-socketio==5.3.6
+werkzeug==3.0.0
+
+# Utilities
+numpy==1.24.3
+
+# Audio processing 
+speech_recognition==3.10.0
+pyaudio==0.2.11
+
+# Development et tests
+#pytest==7.4.0
+#black==23.7.0
+#flake8==6.0.0
+
