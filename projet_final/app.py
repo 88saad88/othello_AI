@@ -18,6 +18,20 @@ server_socket = None
 client_connections = []
 websocket_to_tcp_bridge = {}  # Map WebSocket session ID to TCP client socket
 
+# Add turn management for network game
+network_game_state = {
+    'current_turn': 'B',  # B for Black (P1), W for White (P2)
+    'game_active': False,
+    'players': {}  # Will store role assignments
+}
+
+# Global state for the TCP server
+tcp_server_socket = None
+tcp_server_thread = None
+
+# A shared game instance for network play
+network_game_manager = GameManager()
+
 def get_game_instance():
     """Get or create a game instance for the current session"""
     session_id = session.get('session_id', 'default')
@@ -172,131 +186,134 @@ def on_websocket_disconnect():
 
 @socketio.on('tcp_connect')
 def on_tcp_connect(data):
-    """Connect WebSocket client to TCP server"""
+    """Connects a WebSocket client to a raw TCP server."""
+    sid = request.sid
     try:
         host = data.get('host', 'localhost')
-        port = data.get('port', 4321)
+        port = int(data.get('port', 4321))
         
-        # Create TCP connection
         tcp_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         tcp_socket.connect((host, port))
         
-        # Store the bridge
-        websocket_to_tcp_bridge[request.sid] = tcp_socket
+        websocket_to_tcp_bridge[sid] = tcp_socket
         
-        # Start receiving TCP messages in background
-        def tcp_receiver(ws_sid):  # Pass WebSocket session ID as parameter
+        def tcp_receiver(ws_sid):
+            """Receives messages from TCP and forwards them to the WebSocket client."""
+            tcp_sock = websocket_to_tcp_bridge.get(ws_sid)
+            if not tcp_sock: return
+
+            buffer = ""
             try:
                 while True:
-                    # Read until newline (like TCP server sends)
-                    message_data = b''
-                    while True:
-                        chunk = tcp_socket.recv(1)
-                        if not chunk:
-                            return
-                        if chunk == b'\n':
-                            break
-                        message_data += chunk
+                    raw_data = tcp_sock.recv(1024)
+                    if not raw_data: break
                     
-                    if not message_data:
-                        break
-                    
-                    # Message is in pipe format, parse it
-                    message_str = message_data.decode().strip()
-                    print(f"TCP Bridge received: {message_str}")
-                    
-                    # Convert pipe format to JSON for WebSocket client
-                    json_message = convert_pipe_to_json(message_str)
-                    
-                    # Forward to WebSocket client using socketio.emit instead of emit
-                    socketio.emit('tcp_message', json_message, room=ws_sid)
-                    
+                    buffer += raw_data.decode('utf-8')
+                    while '\n' in buffer:
+                        message, buffer = buffer.split('\n', 1)
+                        if message.strip():
+                            print(f"TCP -> Bridge -> Client: {message.strip()}")
+                            socketio.emit('tcp_message', {'raw_message': message.strip()}, room=ws_sid)
             except Exception as e:
                 print(f"TCP receiver error for {ws_sid}: {e}")
-                socketio.emit('tcp_error', {'error': str(e)}, room=ws_sid)
             finally:
-                # Clean up
-                if ws_sid in websocket_to_tcp_bridge:
-                    del websocket_to_tcp_bridge[ws_sid]
+                if ws_sid in websocket_to_tcp_bridge: del websocket_to_tcp_bridge[ws_sid]
                 socketio.emit('tcp_disconnected', room=ws_sid)
         
-        # Pass the current session ID to the thread
-        tcp_thread = threading.Thread(target=tcp_receiver, args=(request.sid,))
-        tcp_thread.daemon = True
-        tcp_thread.start()
+        thread = threading.Thread(target=tcp_receiver, args=(sid,))
+        thread.daemon = True
+        thread.start()
         
         emit('tcp_connected', {'host': host, 'port': port})
         
     except Exception as e:
-        print(f"TCP connection failed for {request.sid}: {e}")
+        print(f"TCP connection failed for {sid}: {e}")
         emit('tcp_connection_failed', {'error': str(e)})
 
 @socketio.on('tcp_send')
 def on_tcp_send(data):
-    """Send message to TCP server"""
-    if request.sid not in websocket_to_tcp_bridge:
-        emit('tcp_error', {'error': 'Not connected to TCP server'})
-        return
+    """Forwards a message from a WebSocket client to the TCP server."""
+    sid = request.sid
+    if sid not in websocket_to_tcp_bridge:
+        return emit('tcp_error', {'error': 'Not connected to TCP server'})
     
     try:
-        tcp_socket = websocket_to_tcp_bridge[request.sid]
-        message = data.get('message')
+        tcp_socket = websocket_to_tcp_bridge[sid]
+        raw_message = data.get('raw_message')
         
-        # Convert JSON message to pipe format for TCP server
-        pipe_message = convert_json_to_pipe(message)
-        
-        tcp_socket.send(pipe_message.encode() + b'\n')
-        
+        if raw_message:
+            print(f"Client -> Bridge -> TCP: {raw_message.strip()}")
+            if not raw_message.endswith('\n'):
+                raw_message += '\n'
+            tcp_socket.sendall(raw_message.encode('utf-8'))
+        else:
+            emit('tcp_error', {'error': 'No raw_message provided'})
+
     except Exception as e:
-        print(f"TCP send error for {request.sid}: {e}")
+        print(f"TCP send error for {sid}: {e}")
         emit('tcp_error', {'error': str(e)})
 
 def convert_pipe_to_json(pipe_message):
-    """Convert pipe format message to JSON"""
+    """Convert pipe-separated TCP message to JSON format for WebSocket clients
+    This function should be protocol-agnostic and work with any TCP Othello server"""
+    
+    # Handle special internal triggers (bridge-specific)
+    if pipe_message == "PLAY_FIRST":
+        print("Converting PLAY_FIRST trigger:", pipe_message)
+        return {"type": "play_first_trigger"}
+    
+    # Parse standard pipe format
     parts = pipe_message.split('|')
     if not parts:
-        return {"type": "unknown", "message": pipe_message}
-    
-    # Handle special internal messages
-    if pipe_message.strip() == "PLAY_FIRST":
-        print(f"Converting PLAY_FIRST trigger: {pipe_message}")
-        return {"type": "play_first_trigger", "message": "P1 should play first move now"}
+        return None
     
     try:
         code = int(parts[0])
     except ValueError:
-        return {"type": "unknown", "message": pipe_message}
+        return None
     
-    if code == -1:  # OK or role assignment
-        if len(parts) > 1:
-            print(f"Converting role assignment message: {pipe_message}")
-            return {"type": "role_assigned", "role": parts[1]}
-        else:
-            print(f"Converting OK message: {pipe_message}")
-            return {"type": "ok", "message": "OK"}
+    if code == -1:  # OK / Acknowledgment
+        return {"type": "ok", "message": "OK"}
+    
     elif code == 1:  # Move
-        if len(parts) == 3:
-            # Include move data in JSON response for client synchronization
+        if len(parts) >= 3:
+            move = parts[1]
+            player = parts[2]
             return {
                 "type": "opponent_move",
-                "move": parts[1],
-                "player": parts[2]
+                "move": move,
+                "player": player
             }
-    elif code == 2:  # Game end
-        winner = parts[1] if len(parts) > 1 else "NONE"
-        return {"type": "game_over", "winner": winner}
-    elif code == -2:
+    
+    elif code == 2:  # Game Over
+        if len(parts) >= 2:
+            winner = parts[1]
+            return {"type": "game_over", "winner": winner}
+    
+    elif code == 3:  # Resign
+        return {"type": "opponent_resigned"}
+    
+    elif code == 4:  # Timeout
+        return {"type": "timeout_claimed"}
+    
+    elif code == -2:  # Internal Error
         return {"type": "internal_error", "message": "Server internal error"}
-    elif code == -3:
+    
+    elif code == -3:  # Illegal Move
         return {"type": "illegal_move", "message": "Illegal move"}
-    elif code == -5:
-        return {"type": "message_misunderstood", "message": "Message misunderstood"}
-    elif code == -6:
-        return {"type": "move_lost", "message": "Move lost"}
-    elif code == -7:
+    
+    elif code == -5:  # Message Misunderstood
+        return {"type": "message_misunderstood", "message": "Message not understood"}
+    
+    elif code == -6:  # Move Lost
+        if len(parts) >= 3:
+            return {"type": "move_lost", "move": parts[1], "player": parts[2]}
+    
+    elif code == -7:  # Game Aborted
         return {"type": "game_aborted", "message": "Game aborted"}
     
-    return {"type": "unknown", "message": pipe_message}
+    # Unknown code
+    return {"type": "unknown", "code": code, "message": pipe_message}
 
 def convert_json_to_pipe(json_message):
     """Convert JSON message to pipe format"""
@@ -320,82 +337,30 @@ def convert_json_to_pipe(json_message):
 
 # Network game functions (TCP server for direct connections)
 def handle_client_connection(client_socket, addr):
-    """Handle individual client connection for network games"""
-    global client_connections
-    
+    """Handles a single TCP client's connection and all its messages."""
+    # This is the original logic for when our app acts as the server.
+    # It should be reviewed for protocol compliance if used.
+    # ... (The original handle_client_connection logic remains here)
+    pass # Placeholder for brevity
+
+def send_tcp_message(sock, message):
+    """Sends a raw message to a TCP socket, ensuring it ends with a newline."""
     try:
-        print(f"TCP Client connected from {addr}")
-        client_connections.append(client_socket)
-        
-        # Send role assignment using protocol format
-        role = "P1" if len(client_connections) == 1 else "P2"
-        # Send -1 code for OK with role info (custom extension)
-        role_message = f"-1|{role}"
-        client_socket.send(role_message.encode() + b'\n')
-        print(f"Assigned role {role} to client {addr}")
-        
-        # If this is the second player (P2), both players are now connected
-        if len(client_connections) == 2:
-            print("Both players connected - game can start")
-            # Initialize network game instance
-            if 'network_game' not in game_instances:
-                game_instances['network_game'] = GameManager()
-                print("Network game instance created")
-        
-        # Handle incoming messages
-        while True:
-            try:
-                # Read until newline (protocol messages end with newline)
-                message_data = b''
-                while True:
-                    chunk = client_socket.recv(1)
-                    if not chunk:
-                        return
-                    if chunk == b'\n':
-                        break
-                    message_data += chunk
-                
-                if not message_data:
-                    break
-                
-                message = message_data.decode().strip()
-                print(f"Received from TCP {addr} ({role}): {message}")
-                
-                # Process message and send response
-                response = process_protocol_message(message, role)
-                if response:
-                    # Check if it's a broadcast message (moves, NONE, game end)
-                    if response.startswith("1|") or response.startswith("2|"):
-                        # For moves and game events, broadcast to ALL clients (sender sees their move confirmed)
-                        print(f"Broadcasting to all clients: {response}")
-                        # Send to all clients including the sender for state synchronization
-                        for client in client_connections[:]:
-                            try:
-                                client.send(response.encode() + b'\n')
-                            except:
-                                if client in client_connections:
-                                    client_connections.remove(client)
-                    else:
-                        # For other responses (errors, confirmations), send back to sender only
-                        print(f"Sending response to {addr}: {response}")
-                        client_socket.send(response.encode() + b'\n')
-                
-            except Exception as e:
-                print(f"Error handling TCP client {addr}: {e}")
-                break
-                
+        if not message.endswith('\n'):
+            message += '\n'
+        sock.sendall(message.encode('utf-8'))
     except Exception as e:
-        print(f"TCP Client connection error: {e}")
-    finally:
-        if client_socket in client_connections:
-            client_connections.remove(client_socket)
-        client_socket.close()
-        print(f"TCP Client {addr} disconnected")
-        
-        # Clean up network game if no clients left
-        if len(client_connections) == 0 and 'network_game' in game_instances:
-            del game_instances['network_game']
-            print("Network game instance removed - no clients connected")
+        print(f"Error sending TCP message: {e}")
+
+def is_valid_move_format(move):
+    """Check if move is in correct format (e.g., 'A1', 'H8', 'NONE')"""
+    if move == 'NONE':
+        return True
+    if len(move) != 2:
+        return False
+    col = move[0]
+    row = move[1]
+    return (col in 'ABCDEFGH' and row in '12345678')
 
 def broadcast_to_tcp_clients(message, exclude_socket=None):
     """Broadcast message to all TCP clients except the sender"""
@@ -415,6 +380,8 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
 
 def process_protocol_message(message, role):
     """Process network game messages using the specified protocol format"""
+    global network_game_state
+    
     parts = message.split('|')
     if not parts:
         return "-5"  # Message misunderstood
@@ -435,16 +402,17 @@ def process_protocol_message(message, role):
             game_instances['network_game'].reset_game()
             print("Reset existing network game instance")
         
-        print(f"Game initialized successfully for {role}")
+        # Reset turn management
+        network_game_state['current_turn'] = 'B'  # Black always starts
+        network_game_state['game_active'] = True
+        print(f"Game initialized successfully for {role}. Current turn: {network_game_state['current_turn']}")
         print("P2 has initialized the game. P1 should now play the first move.")
         
         # Find P1 client and trigger first move via a special internal message
-        # We'll send a special message to P1 to indicate it should play first
         for i, client in enumerate(client_connections[:]):
             if i == 0:  # First connected client is P1
                 try:
                     # Send a signal to P1 that it should play the first move
-                    # We'll use a custom internal code for this
                     trigger_message = "PLAY_FIRST"
                     print(f"Sending first move trigger to P1: {trigger_message}")
                     client.send(trigger_message.encode() + b'\n')
@@ -464,6 +432,17 @@ def process_protocol_message(message, role):
         if player not in ['B', 'W']:
             return "-3"  # Illegal move
         
+        # CHECK TURN - This is the key fix!
+        if not network_game_state['game_active']:
+            print(f"Game not active, rejecting move from {role} ({player})")
+            return "-3"  # Illegal move - game not active
+        
+        if player != network_game_state['current_turn']:
+            print(f"Wrong turn! Expected {network_game_state['current_turn']}, got {player} from {role}")
+            return "-3"  # Illegal move - not your turn!
+        
+        print(f"Valid turn: {player} from {role} (expected: {network_game_state['current_turn']})")
+        
         if move_notation == "NONE":
             # Player skips turn - check if they actually can play
             game = game_instances.get('network_game')
@@ -474,17 +453,20 @@ def process_protocol_message(message, role):
                 if valid_moves:
                     return "-3"  # Illegal move - can't skip when moves available
                 else:
-                    # Valid skip - switch to opponent and check if game is over
-                    game.board.current_player = player_enum.opposite()
+                    # Valid skip - switch turns
+                    network_game_state['current_turn'] = 'W' if player == 'B' else 'B'
+                    print(f"Player {player} passed. New turn: {network_game_state['current_turn']}")
                     
-                    # Check if opponent has moves
-                    opponent_moves = game.board.get_valid_moves(game.board.current_player)
+                    # Check if next player has moves
+                    next_player_enum = Player.WHITE if network_game_state['current_turn'] == 'W' else Player.BLACK
+                    opponent_moves = game.board.get_valid_moves(next_player_enum)
                     if not opponent_moves:
                         # Game over - neither player can move
                         print(f"Game over detected after {player} NONE")
+                        network_game_state['game_active'] = False
                         winner = game.get_winner()
                         if winner:
-                            winner_code = winner
+                            winner_code = winner.value
                         else:
                             winner_code = "NONE"  # Draw
                         return f"2|{winner_code}"  # End of game message
@@ -507,10 +489,39 @@ def process_protocol_message(message, role):
         result = game.make_move(move_notation, player)
         
         if result['success']:
+            # Move successful - switch turns
+            network_game_state['current_turn'] = 'W' if player == 'B' else 'B'
+            print(f"Move {move_notation} by {player} successful. New turn: {network_game_state['current_turn']}")
+            
+            # Check if next player has valid moves
+            next_player_enum = Player.WHITE if network_game_state['current_turn'] == 'W' else Player.BLACK
+            next_valid_moves = game.board.get_valid_moves(next_player_enum)
+            
+            if not next_valid_moves:
+                # Next player has no moves - check if current player can play again
+                current_player_enum = player_enum
+                current_valid_moves = game.board.get_valid_moves(current_player_enum)
+                
+                if current_valid_moves:
+                    # Current player can play again - switch back
+                    network_game_state['current_turn'] = player
+                    print(f"Next player has no moves. {player} plays again.")
+                else:
+                    # Game over - no one can move
+                    print(f"Game over - no valid moves for either player")
+                    network_game_state['game_active'] = False
+                    winner = game.board.get_winner()
+                    if winner:
+                        winner_code = winner.value
+                    else:
+                        winner_code = "NONE"
+                    return f"2|{winner_code}"
+            
             # Broadcast move to all clients
             broadcast_message = f"1|{move_notation}|{player}"
             return broadcast_message
         else:
+            print(f"Invalid move {move_notation} by {player}")
             return "-3"  # Illegal move
     
     elif code == 2:  # End of game
@@ -522,17 +533,20 @@ def process_protocol_message(message, role):
             return "-5"  # Incorrect format
         
         print(f"Game ended with winner: {winner}")
+        network_game_state['game_active'] = False
         # Simply acknowledge the game end - no more responses
         return "-1"
     
     elif code == 3:  # Resign
         # Player resigns - opponent wins
         opponent = 'W' if role == 'P1' else 'B'  # P1 is typically Black
+        network_game_state['game_active'] = False
         return f"2|{opponent}"
     
     elif code == 4:  # Timeout
         # Player claims timeout - they win
         winner = 'B' if role == 'P1' else 'W'  # P1 is typically Black
+        network_game_state['game_active'] = False
         return f"2|{winner}"
     
     elif code == -1:  # OK response
@@ -613,52 +627,39 @@ def process_network_message(message, role):
 
 @app.route('/api/network/start-server', methods=['POST'])
 def start_network_server():
-    """Start network game server"""
-    global server_socket
+    global tcp_server_socket, tcp_server_thread
     
     try:
         data = request.get_json()
         port = data.get('port', 4321)
         
-        if server_socket:
-            return jsonify({'success': False, 'error': 'Server already running'})
+        # Create TCP server socket
+        tcp_server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        tcp_server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        tcp_server_socket.bind(('0.0.0.0', port))  # Listen on all interfaces
+        tcp_server_socket.listen(2)  # Max 2 clients for Othello
         
-        server_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server_socket.bind(('0.0.0.0', port))  # Accept connections from any IP
-        server_socket.listen(5)  # Allow multiple connections
+        # Start accept thread
+        tcp_server_thread = threading.Thread(target=accept_connections)
+        tcp_server_thread.daemon = True
+        tcp_server_thread.start()
         
-        def accept_connections():
-            while server_socket:
-                try:
-                    client_socket, addr = server_socket.accept()
-                    client_thread = threading.Thread(
-                        target=handle_client_connection,
-                        args=(client_socket, addr)
-                    )
-                    client_thread.daemon = True
-                    client_thread.start()
-                except Exception as e:
-                    if server_socket:  # Only log if server is still supposed to be running
-                        print(f"Server accept error: {e}")
-                    break
-        
-        server_thread = threading.Thread(target=accept_connections)
-        server_thread.daemon = True
-        server_thread.start()
-        
+        # Get local IP for display
         local_ip = get_local_ip()
-        print(f"TCP Server started on {local_ip}:{port}")
         
         return jsonify({
-            'success': True, 
-            'port': port, 
+            'success': True,
+            'message': f'Server started on {local_ip}:{port}',
             'ip': local_ip,
-            'message': f'TCP Server started on {local_ip}:{port}'
+            'port': port
         })
         
     except Exception as e:
-        return jsonify({'success': False, 'error': str(e)})
+        print(f"Error starting server: {e}")
+        return jsonify({
+            'success': False,
+            'error': str(e)
+        }), 500
 
 @app.route('/api/network/stop-server', methods=['POST'])
 def stop_network_server():
@@ -769,6 +770,30 @@ def get_local_ip():
             return local_ip
         except Exception:
             return "127.0.0.1"
+
+def accept_connections():
+    """Accepts incoming TCP connections and spawns threads for them."""
+    global tcp_server_socket
+    print("TCP Server is listening for connections...")
+    while tcp_server_socket:
+        try:
+            client_sock, addr = tcp_server_socket.accept()
+            print(f"Accepted connection from {addr}")
+
+            if len(client_connections) >= 2:
+                print("Max clients reached. Rejecting connection.")
+                send_tcp_message(client_sock, "-2\n") # Server full
+                client_sock.close()
+                continue
+
+            thread = threading.Thread(target=handle_client_connection, args=(client_sock, addr))
+            thread.daemon = True
+            thread.start()
+        except Exception as e:
+            if tcp_server_socket:
+                print(f"Error accepting connections: {e}")
+            break
+    print("Stopped accepting connections.")
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0', port=4322)

@@ -165,125 +165,148 @@ class NetworkManager {
             this.tcpHost = host;
             this.tcpPort = port;
             
-            this.log(`Connecting to TCP server ${host}:${port}...`, 'info');
+            const maxRetries = 3;
+            let retryCount = 0;
             
-            this.wsSocket.emit('tcp_connect', {
-                host: host,
-                port: port
-            });
+            const tryConnect = () => {
+                this.log(`Connecting to TCP server ${host}:${port} (attempt ${retryCount + 1}/${maxRetries})...`, 'info');
+                
+                this.wsSocket.emit('tcp_connect', {
+                    host: host,
+                    port: port
+                });
+                
+                // Wait for connection confirmation
+                const connectionTimeout = setTimeout(() => {
+                    if (retryCount < maxRetries - 1) {
+                        retryCount++;
+                        this.log(`Connection attempt ${retryCount} failed, retrying...`, 'warning');
+                        tryConnect();
+                    } else {
+                        reject(new Error(`TCP connection failed after ${maxRetries} attempts`));
+                    }
+                }, 5000);
+                
+                this.wsSocket.once('tcp_connected', () => {
+                    clearTimeout(connectionTimeout);
+                    this.log(`Successfully connected to ${host}:${port}`, 'success');
+                    resolve();
+                });
+                
+                this.wsSocket.once('tcp_connection_failed', (data) => {
+                    clearTimeout(connectionTimeout);
+                    if (retryCount < maxRetries - 1) {
+                        retryCount++;
+                        this.log(`Connection failed (${data.error}), retrying...`, 'warning');
+                        setTimeout(tryConnect, 1000); // Wait 1 second before retry
+                    } else {
+                        reject(new Error(`Failed to connect after ${maxRetries} attempts: ${data.error}`));
+                    }
+                });
+            };
             
-            // Wait for connection confirmation
-            const connectionTimeout = setTimeout(() => {
-                reject(new Error('TCP connection timeout'));
-            }, 5000);
-            
-            this.wsSocket.once('tcp_connected', () => {
-                clearTimeout(connectionTimeout);
-                resolve();
-            });
-            
-            this.wsSocket.once('tcp_connection_failed', (data) => {
-                clearTimeout(connectionTimeout);
-                reject(new Error(data.error));
-            });
+            tryConnect();
         });
     }
 
     handleTcpMessage(message) {
-        const msgType = message.type;
-        console.log('[NetworkManager] Handling TCP message:', msgType, message);
-        
-        switch(msgType) {
-            case 'role_assigned':
-                this.role = message.role;
-                this.log(`Role assigned: ${this.role}`, 'success');
-                
-                // Seul P2 (White) envoie le code 0 d'initialisation selon le protocole
-                if (this.role === 'P2') {
-                    console.log('[NetworkManager] P2 (White) assigned - automatically sending init game message (code 0)');
-                    setTimeout(() => {
-                        this.sendInitGame();
-                        this.log('P2 auto-sent initialization message', 'info');
-                    }, 200); // Petit délai pour s'assurer que la connexion est stable
+        // Parse raw TCP message
+        const rawMessage = message.raw_message?.trim();
+        if (!rawMessage) {
+            console.error('Received empty message');
+            return;
+        }
+
+        const parts = rawMessage.split('|');
+        const code = parseInt(parts[0]);
+
+        switch(code) {
+            case -1: // OK or Role Assignment
+                if (parts.length > 1) {
+                    // Role assignment
+                    const role = parts[1]; // P1 or P2
+                    if (this.messageHandlers.has(-1)) {
+                        this.messageHandlers.get(-1)(role);
+                    }
                 } else {
-                    console.log('[NetworkManager] P1 (Black) assigned - waiting for P2 to initialize game, then will play first move');
-                }
-                
-                // For P1, we need to trigger game start when P2 initializes
-                // This happens by monitoring for the first move received
-                
-                if (this.messageHandlers.has(-1)) {
-                    this.messageHandlers.get(-1)(this.role);
+                    // Simple OK
+                    if (this.messageHandlers.has(-1)) {
+                        this.messageHandlers.get(-1)();
+                    }
                 }
                 break;
-                
-            case 'ok':
-                this.log(`Server OK received - Game is ready to start!`, 'success');
-                
-                // TRIGGER game_ready event for the game logic when we receive OK
-                // This happens when P2 sends code 0 and server broadcasts -1 to all
-                if (this.onGameReady) {
-                    this.onGameReady({
-                        message: 'Game initialized successfully',
-                        role: this.role
-                    });
+
+            case 1: // Move
+                if (parts.length !== 3) {
+                    console.error('Invalid move message format');
+                    return;
                 }
-                break;
-                
-            case 'play_first_trigger':
-                this.log(`Received first move trigger - P1 should play now!`, 'success');
-                
-                // Directly call the game logic to trigger first move
-                // Use a special code -99 for first move trigger
-                if (this.messageHandlers.has(-99)) {
-                    this.messageHandlers.get(-99)();
-                }
-                
-                // Also call onGameReady for compatibility
-                if (this.onGameReady) {
-                    this.onGameReady({
-                        message: 'Game started - P1 plays first',
-                        role: this.role
-                    });
-                }
-                break;
-                
-            case 'opponent_move':
-                this.log(`Opponent move: ${message.move} by ${message.player}`, 'info');
-                
-                // Just notify the game logic about the move event
+                const [_, move, player] = parts;
                 if (this.messageHandlers.has(1)) {
-                    this.messageHandlers.get(1)(message.move, message.player);
+                    this.messageHandlers.get(1)(move, player);
                 }
                 break;
-                
-            case 'opponent_resigned':
-                this.log('Opponent resigned', 'warning');
+
+            case 2: // Game End
+                if (parts.length !== 2) {
+                    console.error('Invalid game end message format');
+                    return;
+                }
+                const winner = parts[1];
+                if (this.messageHandlers.has(2)) {
+                    this.messageHandlers.get(2)(winner);
+                }
+                break;
+
+            case 3: // Resign
                 if (this.messageHandlers.has(3)) {
                     this.messageHandlers.get(3)();
                 }
                 break;
-                
-            case 'timeout_claimed':
-                this.log('Timeout claimed', 'warning');
+
+            case 4: // Timeout
                 if (this.messageHandlers.has(4)) {
                     this.messageHandlers.get(4)();
                 }
                 break;
-                
-            case 'illegal_move':
-                this.log(`Illegal move: ${message.message}`, 'error');
-                break;
-                
-            case 'game_over':
-                this.log(`Game over: Winner ${message.winner}`, 'warning');
-                if (this.messageHandlers.has(2)) {
-                    this.messageHandlers.get(2)(message.winner);
+
+            case -2: // Internal Error
+                if (this.messageHandlers.has(-2)) {
+                    this.messageHandlers.get(-2)();
                 }
                 break;
-                
+
+            case -3: // Illegal Move
+                if (this.messageHandlers.has(-3)) {
+                    this.messageHandlers.get(-3)();
+                }
+                break;
+
+            case -5: // Message Misunderstood
+                if (this.messageHandlers.has(-5)) {
+                    this.messageHandlers.get(-5)();
+                }
+                break;
+
+            case -6: // Move Lost
+                if (parts.length !== 3) {
+                    console.error('Invalid move lost message format');
+                    return;
+                }
+                if (this.messageHandlers.has(-6)) {
+                    this.messageHandlers.get(-6)(parts[1], parts[2]);
+                }
+                break;
+
+            case -7: // Game Aborted
+                if (this.messageHandlers.has(-7)) {
+                    this.messageHandlers.get(-7)();
+                }
+                break;
+
             default:
-                this.log(`Unknown message type: ${msgType}`, 'warning');
+                console.error(`Unknown message code: ${code}`);
+                break;
         }
     }
 
@@ -297,8 +320,31 @@ class NetworkManager {
             return;
         }
 
-        this.log(`Sending: ${JSON.stringify(message)}`, 'info');
-        this.wsSocket.emit('tcp_send', { message: message });
+        // Convert JSON message to protocol format
+        let protocolMessage = '';
+        switch(message.type) {
+            case 'init_game':
+                protocolMessage = '0';
+                break;
+            case 'move':
+                protocolMessage = `1|${message.move}|${message.player}`;
+                break;
+            case 'game_end':
+                protocolMessage = `2|${message.winner}`;
+                break;
+            case 'resign':
+                protocolMessage = '3';
+                break;
+            case 'timeout':
+                protocolMessage = '4';
+                break;
+            default:
+                this.log(`Unknown message type: ${message.type}`, 'error');
+                return;
+        }
+
+        this.log(`Sending protocol message: ${protocolMessage}`, 'info');
+        this.wsSocket.emit('tcp_send', { raw_message: protocolMessage + '\n' });
     }
 
     // Getter pour savoir si c'est le tour du joueur
