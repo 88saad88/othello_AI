@@ -233,7 +233,13 @@ class NetworkManager {
             case 'play_first_trigger':
                 this.log(`Received first move trigger - P1 should play now!`, 'success');
                 
-                // This is the signal for P1 to play the first move
+                // Directly call the game logic to trigger first move
+                // Use a special code -99 for first move trigger
+                if (this.messageHandlers.has(-99)) {
+                    this.messageHandlers.get(-99)();
+                }
+                
+                // Also call onGameReady for compatibility
                 if (this.onGameReady) {
                     this.onGameReady({
                         message: 'Game started - P1 plays first',

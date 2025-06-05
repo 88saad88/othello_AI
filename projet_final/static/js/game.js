@@ -1311,6 +1311,26 @@ class OthelloGame {
         // Handle game over
         this.networkManager.on(2, this.onGameEnded.bind(this));
         
+        // Handle FIRST MOVE TRIGGER for P1
+        this.networkManager.on(-99, () => {
+            console.log('[Game] FIRST MOVE TRIGGER RECEIVED - P1 playing immediately!');
+            
+            if (this.networkManager.role === 'P1' && this.gameMode === 'ia-vs-ia') {
+                this.gameStatusMessageElement.textContent = "Game started! Black AI playing first move...";
+                
+                // Reset any flags and ensure proper state
+                this.shouldPlayFirstMove = false;
+                this.isNetworkAIThinking = false;
+                this.clearNetworkAITimeout();
+                
+                // Trigger P1's first move IMMEDIATELY
+                console.log('[Game] Triggering P1 first move NOW');
+                setTimeout(() => {
+                    this.makeNetworkAIMoveWithTimeout();
+                }, 50); // Very short delay to ensure state is settled
+            }
+        });
+        
         // Handle OK messages - this might indicate game initialization completed
         this.networkManager.on(-1, (data) => {
             console.log('[Game] Received OK/acknowledgment:', data);
