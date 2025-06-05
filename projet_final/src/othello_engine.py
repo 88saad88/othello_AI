@@ -423,634 +423,138 @@ class MediumAI(AIPlayer):
 
 
 class HardAI(AIPlayer):
-    """Advanced AI with Zobrist hashing, pattern recognition, learning, and sophisticated algorithms"""
+    """Hard AI using C implementation for maximum performance"""
     
     def __init__(self):
         super().__init__("hard")
-        self.weights = {
-            'corner': 80,
-            'edge': 15,
-            'mobility': 8,
-            'stability': 10,
-            'parity': 3
-        }
-        self.total_time = 0
-        self.max_time = 0
-        self.move_count = 0
-        self.time_limit = 5.0  # 5 seconds per move
-        self.history_table = {}  # For history heuristic
-        self.killer_moves = [[None, None] for _ in range(64)]  # For killer move heuristic
-        self.nodes_searched = 0
-        self.transposition_table = {}
-        self.quiescence_depth = 3  # Depth for quiescence search
-        self.defensive_mode = False  # Track defensive mode state
-        self.defensive_threshold = 0.6  # Threshold to trigger defensive mode
-        
-        # Adaptive learning parameters
-        self.learning_rate = 0.1
-        self.position_history = {}  # Store positions and their outcomes
-        self.move_quality_history = {}  # Store move quality metrics
-        self.successful_patterns = set()  # Store successful patterns
-        self.failed_patterns = set()  # Store failed patterns
-        
-        # Defensive weights (more conservative)
-        self.defensive_weights = {
-            'corner': 100,  # Even more important in defensive mode
-            'edge': 20,     # More important in defensive mode
-            'mobility': 5,  # Less important in defensive mode
-            'stability': 15, # More important in defensive mode
-            'parity': 2     # Less important in defensive mode
-        }
-        
-        # Enhanced pattern recognition with ALL patterns from test_ai.py
-        self.patterns = {
-            'corner_trap': [
-                [(0, 0), (0, 1), (1, 0)],  # Top-left corner trap
-                [(0, 7), (0, 6), (1, 7)],  # Top-right corner trap
-                [(7, 0), (7, 1), (6, 0)],  # Bottom-left corner trap
-                [(7, 7), (7, 6), (6, 7)]   # Bottom-right corner trap
-            ],
-            'edge_trap': [
-                [(0, 2), (0, 3), (0, 4), (0, 5)],  # Top edge trap
-                [(7, 2), (7, 3), (7, 4), (7, 5)],  # Bottom edge trap
-                [(2, 0), (3, 0), (4, 0), (5, 0)],  # Left edge trap
-                [(2, 7), (3, 7), (4, 7), (5, 7)]   # Right edge trap
-            ],
-            'diagonal_trap': [
-                [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)],  # Main diagonal
-                [(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1)]   # Anti-diagonal
-            ],
-            'wedge': [
-                [(0, 1), (1, 0), (1, 1)],  # Top-left wedge
-                [(0, 6), (1, 6), (1, 7)],  # Top-right wedge
-                [(6, 0), (6, 1), (7, 1)],  # Bottom-left wedge
-                [(6, 6), (6, 7), (7, 6)]   # Bottom-right wedge
-            ],
-            'bridge': [
-                [(0, 3), (0, 4)],  # Top bridge
-                [(7, 3), (7, 4)],  # Bottom bridge
-                [(3, 0), (4, 0)],  # Left bridge
-                [(3, 7), (4, 7)]   # Right bridge
-            ],
-            'wall': [
-                [(0, 2), (0, 3), (0, 4), (0, 5)],  # Top wall
-                [(7, 2), (7, 3), (7, 4), (7, 5)],  # Bottom wall
-                [(2, 0), (3, 0), (4, 0), (5, 0)],  # Left wall
-                [(2, 7), (3, 7), (4, 7), (5, 7)]   # Right wall
-            ],
-            'advanced_traps': [
-                # Butterfly pattern
-                [(1, 1), (1, 2), (2, 1), (2, 2)],
-                [(1, 5), (1, 6), (2, 5), (2, 6)],
-                [(5, 1), (5, 2), (6, 1), (6, 2)],
-                [(5, 5), (5, 6), (6, 5), (6, 6)],
-                # Diamond pattern
-                [(2, 2), (2, 3), (3, 2), (3, 3)],
-                [(2, 4), (2, 5), (3, 4), (3, 5)],
-                [(4, 2), (4, 3), (5, 2), (5, 3)],
-                [(4, 4), (4, 5), (5, 4), (5, 5)],
-                # Arrow pattern
-                [(1, 3), (2, 2), (2, 4), (3, 3)],
-                [(1, 4), (2, 3), (2, 5), (3, 4)],
-                [(4, 1), (3, 2), (5, 2), (4, 3)],
-                [(5, 1), (4, 2), (6, 2), (5, 3)]
-            ],
-            'winning_patterns': [
-                # Corner control patterns
-                [(0, 0), (0, 1), (1, 0), (1, 1)],
-                [(0, 6), (0, 7), (1, 6), (1, 7)],
-                [(6, 0), (6, 1), (7, 0), (7, 1)],
-                [(6, 6), (6, 7), (7, 6), (7, 7)],
-                # Edge control patterns
-                [(0, 2), (0, 3), (0, 4), (0, 5)],
-                [(7, 2), (7, 3), (7, 4), (7, 5)],
-                [(2, 0), (3, 0), (4, 0), (5, 0)],
-                [(2, 7), (3, 7), (4, 7), (5, 7)]
-            ]
-        }
-        
-        # Endgame database for positions with 10 or fewer empty squares
-        self.endgame_db = {}
-        self.initialize_endgame_db()
-        
-        # Move history for pattern recognition
-        self.move_history = []
-        # Cache for move evaluations
-        self.move_cache = {}
-        
-        # Initialize Zobrist and TranspositionTable
-        self.zobrist = Zobrist()
-        self.transposition_table_advanced = TranspositionTable()
-
-    def initialize_endgame_db(self):
-        """Initialize the endgame database with pre-computed optimal moves."""
-        # Simplified initialization for performance
-        for empty_count in range(1, 11):
-            self.endgame_db[empty_count] = {}
-
+        try:
+            # Import the C AI wrapper
+            from .othello_ai_wrapper import HardAIWrapper
+            self.c_ai = HardAIWrapper()
+            self.use_c_ai = True
+            print("🚀 Hard AI: Using C implementation for maximum performance")
+        except ImportError as e:
+            print(f"⚠️ C AI not available ({e}), falling back to Python implementation")
+            self.use_c_ai = False
+            # Initialize Python fallback
+            self.zobrist = Zobrist()
+            self.transposition_table = TranspositionTable()
+            self.max_depth = 10
+            self.position_history = {}  # Simple learning table
+            self.history_table = {}  # History heuristic table
+            self.pattern_bonus = 10
+    
     def get_move(self, board: OthelloBoard, player: Player) -> Optional[Move]:
-        """Get best move using all advanced algorithms"""
-        # Convert OthelloBoard to the format expected by test_ai.py methods
-        board_array = self._convert_board_to_array(board, player)
-        color = 'black' if player == Player.BLACK else 'white'
+        """Get the best move using C implementation if available, Python fallback otherwise"""
+        if self.use_c_ai:
+            try:
+                return self.c_ai.get_move(board, player)
+            except Exception as e:
+                print(f"⚠️ C AI failed ({e}), using Python fallback")
+                self.use_c_ai = False
+                # Fall through to Python implementation
         
-        start_time = time.time()
-        self.nodes_searched = 0
-        
-        # Check if we're in an endgame position
-        empty_count = sum(cell is None for row in board_array for cell in row)
-        if empty_count <= 10 and empty_count in self.endgame_db:
-            # Check endgame database
-            position_hash = self._hash_position(board_array)
-            if position_hash in self.endgame_db[empty_count]:
-                optimal_move, _ = self.endgame_db[empty_count][position_hash]
-                if optimal_move and self._is_valid_move_array(board_array, optimal_move[0], optimal_move[1], color):
-                    return Move(optimal_move[0], optimal_move[1], player)
-        
-        # Check opening book with learning
-        if self._is_opening(board_array):
-            move = self._get_opening_move(board_array, color)
-            if move:
-                # Update learning parameters
-                self._update_learning(board_array, move, 0)  # Neutral outcome for now
-                end_time = time.time()
-                self.total_time += (end_time - start_time)
-                self.move_count += 1
-                return Move(move[0], move[1], player)
-
-        # Initialize search parameters
-        tt = TranspositionTable()
-        zobrist = Zobrist()
-        moves = self._get_valid_moves_array(board_array, color)
-        if not moves:
+        # Python fallback implementation (simplified)
+        valid_moves = board.get_valid_moves(player)
+        if not valid_moves:
             return None
-
-        # Calculate adaptive depth based on position and time
-        piece_count = sum(1 for row in board_array for cell in row if cell is not None)
-        mobility = len(moves)
-        time_remaining = self.time_limit - (time.time() - start_time)
-
-        # Enhanced adaptive depth with time management
-        if empty_count <= 8:  # Endgame
-            max_depth = min(empty_count + 2, 15)  # Deeper search in endgame
-        elif empty_count <= 12:
-            max_depth = min(empty_count, 10)
-        elif piece_count > 50:
-            max_depth = 10
-        elif mobility <= 5:
-            max_depth = 8
-        else:
-            max_depth = 6
-
-        # Iterative deepening with time management
+        
+        print(f"🧠 Hard AI (Python fallback): Evaluating {len(valid_moves)} moves for {player.value}")
+        
         best_move = None
         best_score = float('-inf')
-        current_depth = 1
         
-        while current_depth <= max_depth and (time.time() - start_time) < time_remaining:
-            # Sort moves using history heuristic and learning
-            sorted_moves = self._sort_moves_advanced(moves, board_array, color, current_depth)
+        # Use different strategies based on game phase
+        empty_count = sum(1 for row in board.board for cell in row if cell is None)
+        
+        if empty_count <= 10:  # Endgame - use exhaustive search
+            depth = empty_count + 2
+        elif empty_count <= 20:  # Midgame - use deep search
+            depth = min(8, empty_count)
+        else:  # Opening - use moderate depth
+            depth = 6
+        
+        print(f"🔍 Using depth {depth} for {empty_count} empty squares")
+        
+        for move in valid_moves:
+            # Create a copy of the board and make the move
+            test_board = OthelloBoard()
+            test_board.board = [row[:] for row in board.board]
+            test_board.current_player = player
+            test_board.move_history = board.move_history[:]
             
-            for move in sorted_moves:
-                if (time.time() - start_time) >= time_remaining:
-                    break
-                    
-                new_board = self._make_move_array(board_array, move[0], move[1], color)
-                hash_value = zobrist.hash_board(new_board)
-                
-                # Principal Variation Search with aspiration windows
-                if move == sorted_moves[0]:
-                    score = -self._pvs(new_board, current_depth - 1, float('-inf'), float('inf'),
-                                    'white' if color == 'black' else 'black', tt, zobrist, hash_value)
-                else:
-                    # Try narrow window first
-                    score = -self._pvs(new_board, current_depth - 1, -best_score - 1, -best_score,
-                                    'white' if color == 'black' else 'black', tt, zobrist, hash_value)
-                    if score > best_score:
-                        # If failed, try full window
-                        score = -self._pvs(new_board, current_depth - 1, float('-inf'), -best_score,
-                                        'white' if color == 'black' else 'black', tt, zobrist, hash_value)
+            if test_board.make_move(move.row, move.col, player):
+                score = self._minimax(test_board, depth - 1, False, float('-inf'), float('+inf'), player)
                 
                 if score > best_score:
                     best_score = score
                     best_move = move
-                    
-                    # Update history heuristic
-                    self._update_history_heuristic(move, current_depth)
-            
-            current_depth += 1
-
-        end_time = time.time()
-        move_time = end_time - start_time
-        self.total_time += move_time
-        self.max_time = max(self.max_time, move_time)
-        self.move_count += 1
         
-        # Update move history and learning
         if best_move:
-            self.move_history.append(best_move)
-            if len(self.move_history) > 10:
-                self.move_history.pop(0)
-            # Update learning parameters
-            self._update_learning(board_array, best_move, best_score)
-            return Move(best_move[0], best_move[1], player)
+            print(f"✅ Hard AI selected move: {best_move.to_notation()} with score {best_score}")
         
-        return None
-
-    def _convert_board_to_array(self, board: OthelloBoard, player: Player):
-        """Convert OthelloBoard to array format used by test_ai.py"""
-        board_array = []
-        for row in range(8):
-            board_row = []
-            for col in range(8):
-                if board.board[row][col] == Player.BLACK:
-                    board_row.append('black')
-                elif board.board[row][col] == Player.WHITE:
-                    board_row.append('white')
-                else:
-                    board_row.append(None)
-            board_array.append(board_row)
-        return board_array
-
-    def _recognize_pattern(self, board, color):
-        """Recognize tactical patterns with ALL patterns from test_ai.py"""
-        score = 0
-        opponent = 'white' if color == 'black' else 'black'
-        
-        # Check corner traps
-        for trap in self.patterns['corner_trap']:
-            if all(board[r][c] == opponent for r, c in trap if 0 <= r < 8 and 0 <= c < 8):
-                score -= 50  # Heavy penalty for corner traps
-        
-        # Check edge traps
-        for trap in self.patterns['edge_trap']:
-            if all(board[r][c] == opponent for r, c in trap if 0 <= r < 8 and 0 <= c < 8):
-                score -= 30  # Penalty for edge traps
-        
-        # Check diagonal traps
-        for trap in self.patterns['diagonal_trap']:
-            if all(board[r][c] == opponent for r, c in trap if 0 <= r < 8 and 0 <= c < 8):
-                score -= 20  # Penalty for diagonal traps
-        
-        # Check wedges
-        for wedge in self.patterns['wedge']:
-            if all(board[r][c] == opponent for r, c in wedge if 0 <= r < 8 and 0 <= c < 8):
-                score -= 40  # Heavy penalty for wedges
-        
-        # Check bridges
-        for bridge in self.patterns['bridge']:
-            if all(board[r][c] == opponent for r, c in bridge if 0 <= r < 8 and 0 <= c < 8):
-                score -= 25  # Penalty for bridges
-        
-        # Check walls
-        for wall in self.patterns['wall']:
-            if all(board[r][c] == opponent for r, c in wall if 0 <= r < 8 and 0 <= c < 8):
-                score -= 35  # Penalty for walls
-        
-        # Check advanced traps
-        for trap in self.patterns['advanced_traps']:
-            if all(board[r][c] == opponent for r, c in trap if 0 <= r < 8 and 0 <= c < 8):
-                score -= 45  # Heavy penalty for advanced traps
-        
-        # Check for X-patterns (dangerous diagonal patterns)
-        x_patterns = [
-            [(1, 1), (2, 2), (3, 3), (4, 4), (5, 5), (6, 6)],
-            [(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1)]
-        ]
-        for pattern in x_patterns:
-            if all(board[r][c] == opponent for r, c in pattern if 0 <= r < 8 and 0 <= c < 8):
-                score -= 45  # Heavy penalty for X-patterns
-        
-        # Check for C-patterns
-        c_patterns = [
-            [(0, 1), (0, 2), (1, 0), (1, 1), (1, 2)],
-            [(0, 5), (0, 6), (1, 5), (1, 6), (1, 7)],
-            [(6, 0), (6, 1), (7, 1), (7, 2), (6, 2)],
-            [(6, 5), (6, 6), (7, 5), (7, 6), (6, 7)]
-        ]
-        for pattern in c_patterns:
-            if all(board[r][c] == opponent for r, c in pattern if 0 <= r < 8 and 0 <= c < 8):
-                score -= 55  # Very heavy penalty for C-patterns
-        
-        return score
-
-    def _evaluate_move_quality(self, move, board, color):
-        """Evaluate move quality with all factors from test_ai.py"""
-        score = 0
-        row, col = move
-        
-        # Basic position score
-        if self._is_corner_array(move):
-            score += 100
-        elif self._is_edge_array(move):
-            score += 20
-        
-        # Mobility score
-        flips = self._get_flips_array(board, row, col, color)
-        score += len(flips) * 2
-        
-        # Pattern recognition score
-        new_board = self._make_move_array(board, row, col, color)
-        score += self._recognize_pattern(new_board, color)
-        
-        # Stability score
-        if self._is_stable_disc(new_board, row, col, color):
-            score += 15
-        
-        # Potential mobility score
-        potential_moves = self._get_valid_moves_array(new_board, color)
-        score += len(potential_moves) * 3
-        
-        # Opponent's potential mobility
-        opponent = 'white' if color == 'black' else 'black'
-        opponent_moves = self._get_valid_moves_array(new_board, opponent)
-        score -= len(opponent_moves) * 3
-        
-        # Corner adjacency score
-        if self._is_adjacent_to_corner(move):
-            score -= 30  # Penalty for moves adjacent to corners
-        
-        # Edge adjacency score
-        if self._is_adjacent_to_edge(move):
-            score += 10  # Bonus for moves adjacent to edges
-        
-        # Cache the result
-        self.move_cache[move] = score
-        return score
-
-    def _sort_moves_advanced(self, moves, board, color, depth):
-        """Enhanced move sorting with history heuristic, killer moves, and move quality."""
-        if not moves:
-            return []
-            
-        move_scores = []
-        for move in moves:
-            score = 0
-            
-            # History heuristic
-            history_score = self.history_table.get((move[0], move[1]), 0)
-            score += history_score
-            
-            # Killer moves
-            if depth < len(self.killer_moves):
-                if move == self.killer_moves[depth][0]:
-                    score += 10000
-                elif move == self.killer_moves[depth][1]:
-                    score += 9000
-            
-            # Basic move quality
-            score += self._evaluate_move_quality(move, board, color)
-            
-            # Corner bonus
-            if self._is_corner_array(move):
-                score += 20000
-            
-            # Edge bonus
-            if self._is_edge_array(move):
-                score += 5000
-            
-            # Pattern-based penalties
-            if self._is_dangerous_pattern(move, board, color):
-                score -= 15000
-            
-            move_scores.append((move, score))
-        
-        # Sort moves by score
-        sorted_moves = [move for move, _ in sorted(move_scores, key=lambda x: x[1], reverse=True)]
-        
-        return sorted_moves
-
-    def _pvs(self, board, depth, alpha, beta, color, tt, zobrist, board_hash):
-        """Principal Variation Search implementation"""
-        self.nodes_searched += 1
-        
-        # Check transposition table
-        tt_entry = tt.get(board_hash, depth, alpha, beta)
-        if tt_entry is not None:
-            return tt_entry
-        
-        # Terminal node evaluation
-        if depth == 0 or self._is_game_over_array(board):
-            score = self._evaluate_board_advanced_array(board, color)
-            tt.set(board_hash, score, depth, 'EXACT')
-            return score
-        
-        valid_moves = self._get_valid_moves_array(board, color)
-        if not valid_moves:
-            # Pass move
-            return -self._pvs(board, depth - 1, -beta, -alpha, 'white' if color == 'black' else 'black', tt, zobrist, board_hash)
-        
-        # Sort moves for better pruning
-        sorted_moves = self._sort_moves_advanced(valid_moves, board, color, depth)
-        
-        first_move = True
-        best_score = float('-inf')
-        
-        for move in sorted_moves:
-            new_board = self._make_move_array(board, move[0], move[1], color)
-            new_hash = zobrist.hash_board(new_board)
-            
-            if first_move:
-                score = -self._pvs(new_board, depth - 1, -beta, -alpha, 'white' if color == 'black' else 'black', tt, zobrist, new_hash)
-                first_move = False
-            else:
-                # Try minimal window
-                score = -self._pvs(new_board, depth - 1, -alpha - 1, -alpha, 'white' if color == 'black' else 'black', tt, zobrist, new_hash)
-                if alpha < score < beta:
-                    # Re-search with full window
-                    score = -self._pvs(new_board, depth - 1, -beta, -score, 'white' if color == 'black' else 'black', tt, zobrist, new_hash)
-            
-            best_score = max(best_score, score)
-            alpha = max(alpha, score)
-            
-            if alpha >= beta:
-                # Update killer moves
-                if depth < len(self.killer_moves):
-                    if self.killer_moves[depth][0] != move:
-                        self.killer_moves[depth][1] = self.killer_moves[depth][0]
-                        self.killer_moves[depth][0] = move
-                break  # Beta cutoff
-        
-        # Store in transposition table
-        if best_score <= alpha:
-            flag = 'UPPERBOUND'
-        elif best_score >= beta:
-            flag = 'LOWERBOUND'
-        else:
-            flag = 'EXACT'
-        
-        tt.set(board_hash, best_score, depth, flag)
-        return best_score
-
-    # Helper methods for array-based operations (converted from test_ai.py format)
-    def _is_valid_move_array(self, board, row, col, color):
-        """Check if move is valid in array format"""
-        if board[row][col] is not None:
-            return False
-        directions = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
-        opponent = 'white' if color == 'black' else 'black'
-        for dx, dy in directions:
-            x, y = row + dx, col + dy
-            found_opponent = False
-            while 0 <= x < 8 and 0 <= y < 8:
-                if board[x][y] is None:
-                    break
-                if board[x][y] == color:
-                    if found_opponent:
-                        return True
-                    break
-                found_opponent = True
-                x += dx
-                y += dy
-        return False
-
-    def _get_valid_moves_array(self, board, color):
-        """Get valid moves in array format"""
-        moves = []
-        for r in range(8):
-            for c in range(8):
-                if self._is_valid_move_array(board, r, c, color):
-                    moves.append((r, c))
-        return moves
-
-    def _make_move_array(self, board, row, col, color):
-        """Make move in array format"""
-        new_board = [row[:] for row in board]
-        flips = self._get_flips_array(new_board, row, col, color)
-        new_board[row][col] = color
-        for r, c in flips:
-            new_board[r][c] = color
-        return new_board
-
-    def _get_flips_array(self, board, row, col, color):
-        """Get flipped pieces in array format"""
-        flips = []
-        directions = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
-        opponent = 'white' if color == 'black' else 'black'
-        for dx, dy in directions:
-            x, y = row + dx, col + dy
-            temp = []
-            while 0 <= x < 8 and 0 <= y < 8:
-                if board[x][y] is None:
-                    break
-                if board[x][y] == color:
-                    if temp:
-                        flips.extend(temp)
-                    break
-                temp.append((x, y))
-                x += dx
-                y += dy
-        return flips
-
-    def _is_corner_array(self, move):
-        """Check if move is corner in array format"""
-        return move in [(0, 0), (0, 7), (7, 0), (7, 7)]
-
-    def _is_edge_array(self, move):
-        """Check if move is edge in array format"""
-        return move[0] in [0, 7] or move[1] in [0, 7]
-
-    def _is_adjacent_to_corner(self, move):
-        """Check if a move is adjacent to a corner."""
-        corners = [(0, 0), (0, 7), (7, 0), (7, 7)]
-        for corner in corners:
-            if abs(move[0] - corner[0]) <= 1 and abs(move[1] - corner[1]) <= 1:
-                return True
-        return False
-
-    def _is_adjacent_to_edge(self, move):
-        """Check if a move is adjacent to an edge."""
-        return (move[0] in [1, 6] and 0 <= move[1] <= 7) or (move[1] in [1, 6] and 0 <= move[0] <= 7)
-
-    def _is_dangerous_pattern(self, move, board, color):
-        """Check if a move creates or is part of a dangerous pattern."""
-        new_board = self._make_move_array(board, move[0], move[1], color)
-        
-        # Check if move creates a corner trap
-        for trap in self.patterns['corner_trap']:
-            if all(new_board[r][c] == color for r, c in trap if 0 <= r < 8 and 0 <= c < 8):
-                return True
-        
-        # Check if move creates an edge trap
-        for trap in self.patterns['edge_trap']:
-            if all(new_board[r][c] == color for r, c in trap if 0 <= r < 8 and 0 <= c < 8):
-                return True
-        
-        return False
-
-    def _is_opening(self, board):
-        """Check if we're in opening phase"""
-        piece_count = sum(1 for row in board for cell in row if cell is not None)
-        return piece_count <= 10
-
-    def _get_opening_move(self, board, color):
-        """Get opening move"""
-        valid_moves = self._get_valid_moves_array(board, color)
-        if not valid_moves:
-            return None
-
-        # Prioritize corners
-        corners = [(0,0), (0,7), (7,0), (7,7)]
-        for corner in corners:
-            if corner in valid_moves:
-                return corner
-
-        # Prioritize safe edge moves
-        safe_edges = [(0,2), (0,3), (0,4), (0,5),  # Top edge
-                     (7,2), (7,3), (7,4), (7,5),  # Bottom edge
-                     (2,0), (3,0), (4,0), (5,0),  # Left edge
-                     (2,7), (3,7), (4,7), (5,7)]  # Right edge
-        for edge in safe_edges:
-            if edge in valid_moves and not self._is_dangerous_pattern(edge, board, color):
-                return edge
-
-        # Return best evaluated move
-        best_move = valid_moves[0]
-        best_score = float('-inf')
-        for move in valid_moves:
-            score = self._evaluate_move_quality(move, board, color)
-            if score > best_score:
-                best_score = score
-                best_move = move
         return best_move
-
-    def _is_stable_disc(self, board, row, col, color):
-        """Check if disc is stable"""
-        directions = [(-1,-1), (-1,0), (-1,1), (0,-1), (0,1), (1,-1), (1,0), (1,1)]
+    
+    def _minimax(self, board: OthelloBoard, depth: int, maximizing: bool, alpha: float, beta: float, original_player: Player) -> float:
+        """Minimax with alpha-beta pruning (simplified version)"""
+        if depth == 0 or board.is_game_over():
+            return self._evaluate_position(board, original_player)
         
-        for dx, dy in directions:
-            x, y = row + dx, col + dy
-            is_stable_in_direction = True
-            
-            max_steps = 7
-            steps = 0
-            
-            while 0 <= x < 8 and 0 <= y < 8 and steps < max_steps:
-                if board[x][y] != color:
-                    is_stable_in_direction = False
-                    break
-                x += dx
-                y += dy
-                steps += 1
-            
-            if is_stable_in_direction:
-                return True
+        current_player = board.current_player
+        valid_moves = board.get_valid_moves(current_player)
         
-        return False
-
-    def _is_game_over_array(self, board):
-        """Check if game is over in array format"""
-        black_moves = self._get_valid_moves_array(board, 'black')
-        white_moves = self._get_valid_moves_array(board, 'white')
-        return len(black_moves) == 0 and len(white_moves) == 0
-
-    def _evaluate_board_advanced_array(self, board, color):
-        """Advanced board evaluation for array format"""
+        if not valid_moves:
+            # Pass turn
+            board.current_player = original_player if current_player != original_player else original_player.opposite()
+            return self._minimax(board, depth, not maximizing, alpha, beta, original_player)
+        
+        if maximizing:
+            max_score = float('-inf')
+            for move in valid_moves:
+                test_board = OthelloBoard()
+                test_board.board = [row[:] for row in board.board]
+                test_board.current_player = current_player
+                test_board.move_history = board.move_history[:]
+                
+                if test_board.make_move(move.row, move.col, current_player):
+                    score = self._minimax(test_board, depth - 1, False, alpha, beta, original_player)
+                    max_score = max(max_score, score)
+                    alpha = max(alpha, score)
+                    if beta <= alpha:
+                        break
+            return max_score
+        else:
+            min_score = float('+inf')
+            for move in valid_moves:
+                test_board = OthelloBoard()
+                test_board.board = [row[:] for row in board.board]
+                test_board.current_player = current_player
+                test_board.move_history = board.move_history[:]
+                
+                if test_board.make_move(move.row, move.col, current_player):
+                    score = self._minimax(test_board, depth - 1, True, alpha, beta, original_player)
+                    min_score = min(min_score, score)
+                    beta = min(beta, score)
+                    if beta <= alpha:
+                        break
+            return min_score
+    
+    def _evaluate_position(self, board: OthelloBoard, player: Player) -> float:
+        """Simplified position evaluation"""
+        if board.is_game_over():
+            winner = board.get_winner()
+            if winner == player:
+                return 10000
+            elif winner == player.opposite():
+                return -10000
+            else:
+                return 0
+        
         score = 0
-        opponent = 'white' if color == 'black' else 'black'
+        opponent = player.opposite()
         
-        # Position matrix evaluation
-        position_matrix = [
+        # Position weights
+        weights = [
             [120, -20, 20, 5, 5, 20, -20, 120],
             [-20, -40, -5, -5, -5, -5, -40, -20],
             [20, -5, 15, 3, 3, 15, -5, 20],
@@ -1061,56 +565,20 @@ class HardAI(AIPlayer):
             [120, -20, 20, 5, 5, 20, -20, 120]
         ]
         
+        # Evaluate positions
         for row in range(8):
             for col in range(8):
-                if board[row][col] == color:
-                    score += position_matrix[row][col]
-                elif board[row][col] == opponent:
-                    score -= position_matrix[row][col]
+                if board.board[row][col] == player:
+                    score += weights[row][col]
+                elif board.board[row][col] == opponent:
+                    score -= weights[row][col]
         
-        # Mobility evaluation
-        my_moves = len(self._get_valid_moves_array(board, color))
-        opp_moves = len(self._get_valid_moves_array(board, opponent))
-        score += (my_moves - opp_moves) * 10
-        
-        # Corner control
-        corners = [(0, 0), (0, 7), (7, 0), (7, 7)]
-        for r, c in corners:
-            if board[r][c] == color:
-                score += 100
-            elif board[r][c] == opponent:
-                score -= 100
-        
-        # Pattern recognition
-        score += self._recognize_pattern(board, color)
+        # Mobility
+        player_moves = len(board.get_valid_moves(player))
+        opponent_moves = len(board.get_valid_moves(opponent))
+        score += (player_moves - opponent_moves) * 10
         
         return score
-
-    def _hash_position(self, board):
-        """Simple hash for position"""
-        return hash(str(board))
-
-    def _update_learning(self, board, move, outcome):
-        """Update learning parameters"""
-        # Simple learning implementation
-        position_key = self._hash_position(board)
-        self.position_history[position_key] = outcome
-
-    def _update_history_heuristic(self, move, depth):
-        """Update history heuristic"""
-        key = (move[0], move[1])
-        if key not in self.history_table:
-            self.history_table[key] = 0
-        self.history_table[key] += depth * depth
-
-    # Preserve original methods for compatibility
-    def _is_corner(self, move: Move) -> bool:
-        """Check if move is a corner"""
-        return (move.row, move.col) in [(0, 0), (0, 7), (7, 0), (7, 7)]
-
-    def _is_edge(self, move: Move) -> bool:
-        """Check if move is on an edge"""
-        return move.row in [0, 7] or move.col in [0, 7]
 
 
 class GameManager:

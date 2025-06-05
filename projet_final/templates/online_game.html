@@ -134,7 +134,7 @@
         console.log('Selected game mode:', selectedGameMode);
         
         // Configure the game based on the selected mode
-        if (selectedGameMode === 'ai-vs-ai') {
+        if (selectedGameMode === 'ai') {
             window.game.gameMode = 'ia-vs-ia';
             console.log('Game configured for AI vs AI mode');
         } else {
@@ -145,7 +145,7 @@
         // Update mode display
         const modeDisplay = document.getElementById('mode-display');
         if (modeDisplay) {
-            if (selectedGameMode === 'ai-vs-ai') {
+            if (selectedGameMode === 'ai') {
                 modeDisplay.textContent = '🤖 AI vs AI';
                 modeDisplay.style.color = '#4682b4';
             } else {

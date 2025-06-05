@@ -4,9 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Othello - Solo Game</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-    <script src="{{ url_for('static', filename='js/network.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}?v={{ cache_buster }}">
+    <script src="{{ url_for('static', filename='js/network.js') }}?v={{ cache_buster }}"></script>
+    <script src="{{ url_for('static', filename='js/ai.js') }}?v={{ cache_buster }}"></script>
 </head>
 <body>
     <div class="container">
@@ -74,7 +74,7 @@
         </div>
     </div>
 
-    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/game.js') }}?v={{ cache_buster }}"></script>
     <script>
         // Initialize the game based on selected mode
         document.addEventListener('DOMContentLoaded', function() {

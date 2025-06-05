@@ -1,124 +1,175 @@
-# Othello Game
+# 🎮 Othello Game
 
 Un jeu d'Othello (Reversi) moderne avec interface web, multijoueur en ligne et IA avancée.
 
-## 🎮 Fonctionnalités
+## ✨ Fonctionnalités
 
-- Interface web moderne et responsive
-- Plusieurs modes de jeu :
-  - Solo vs IA (3 niveaux de difficulté)
-  - Multijoueur local
-  - Multijoueur en ligne
-  - IA vs IA (en solo et en ligne)
-- Animations fluides et effets sonores
-- 3 thèmes visuels (clair, sombre, personnalisé)
-- Système d'indices intelligent
-- Annulation de coups
-- Affichage des coups valides
-- Scores en temps réel
+- 🌐 **Interface web moderne** et responsive
+- 🤖 **3 niveaux d'IA** (Easy, Medium, Hard avec implémentation C)
+- 🎮 **Multiples modes de jeu** :
+  - Solo vs IA
+  - Multijoueur local  
+  - Multijoueur en ligne (TCP/WebSocket)
+  - IA vs IA
+- 🎨 **Interface élégante** avec animations fluides
+- 🔊 **Effets sonores** et thèmes visuels
+- 💡 **Système d'indices** et coups valides
+- ↩️ **Annulation de coups**
+- 📊 **Scores temps réel**
 
-## 🛠️ Installation
+## 🚀 Installation & Lancement
 
-1. Clonez le dépôt :
+### Installation rapide
 ```bash
-git clone https://github.com/votre-username/othello-game.git
-cd othello-game
-```
+git clone <votre-repo>
+cd projet_final
 
-2. Créez un environnement virtuel (recommandé) :
-```bash
+# Environnement virtuel (recommandé)
 python -m venv venv
+# Windows: venv\Scripts\activate
+# Linux/Mac: source venv/bin/activate
 
-# Windows
-venv\Scripts\activate
-# Unix/MacOS
-source venv/bin/activate
-```
-
-3. Installez les dépendances :
-```bash
+# Dépendances
 pip install -r requirements.txt
 ```
 
-## 🚀 Lancement du jeu
-
-### Mode Serveur
+### Lancement du jeu
 ```bash
-python app.py --mode server --port 4321
+# Serveur de jeu
+python app.py
+
+# Interface web: http://localhost:4322
 ```
 
-### Mode Client
-```bash
-python app.py --mode client --ip <IP_DU_SERVEUR> --port 4321
+## 🎯 Utilisation
+
+### Interface Web
+1. **Ouvrir** `http://localhost:4322`
+2. **Choisir le mode** :
+   - **Local** : Jeu sur la même machine
+   - **Online** : Multijoueur réseau
+   - **AI vs AI** : Observer les IA s'affronter
+3. **Jouer** : Cliquer sur les cases vertes valides
+
+### Multijoueur Réseau
+1. **Serveur** : Cliquer "Host Game" → Noter l'IP affichée
+2. **Client** : Cliquer "Join Game" → Saisir l'IP du serveur
+3. **Communication automatique** via TCP/WebSocket
+
+## 🔧 Architecture Technique
+
+### 📡 **Protocole de Communication**
+- **Port TCP** : 4321 (communication inter-programmes)
+- **Port Web** : 4322 (interface utilisateur)
+- **Format messages** : `{code}|{arg1}|{arg2}` (TCP) ou JSON (WebSocket)
+
+### 🌉 **Architecture Bridge**
+```
+Client Web (JS) → WebSocket → Bridge → TCP → Serveur Core
+Client TCP (C/Python) → TCP direct → Serveur Core
 ```
 
-### Mode IA vs IA
-```bash
-# Sur le serveur
-python app.py --mode server --port 4321 --ai-vs-ai
+### 🧠 **IA Avancée**
+- **Easy** : Coups aléatoires
+- **Medium** : Évaluation stratégique, minimax
+- **Hard** : Extension C optimisée, recherche profonde
+  - Tables de transposition
+  - Pattern recognition  
+  - Recherche exhaustive en endgame
 
-# Sur le client
-python app.py --mode client --ip <IP_DU_SERVEUR> --port 4321 --ai-vs-ai
+## 📋 **Codes de Communication TCP**
+
+| Code | Fonction | Format | Exemple |
+|------|----------|--------|---------|
+| **0** | Initialiser partie | `0` | `0` |
+| **1** | Jouer coup | `1\|A3\|B` | `1\|D3\|B` |
+| **2** | Fin de partie | `2\|B` | `2\|B` (noir gagne) |
+| **3** | Abandon | `3` | `3` |
+| **-1** | OK | `-1` | `-1` |
+| **-3** | Coup illégal | `-3` | `-3` |
+
+### Exemple de session TCP :
+```bash
+# Connexion
+Serveur → Client: "-1|P1"
+
+# Initialisation  
+Client → Serveur: "0"
+Serveur → Client: "-1"
+
+# Jeu
+Client → Serveur: "1|D3|B"
+Serveur → Broadcast: "1|D3|B"
 ```
 
-## 📖 Comment jouer
+## 🐳 Déploiement Docker
 
-### Menu Principal
-- Choisissez le mode de jeu (Solo, En ligne)
-- En mode solo, sélectionnez la difficulté de l'IA
-- En mode en ligne, choisissez d'être serveur (Noir) ou client (Blanc)
+```bash
+# Build et lancement
+docker-compose up --build
 
-### Pendant le jeu
-- **Jouer un coup** : Cliquez sur une case valide
-- **Voir les coups valides** : Utilisez le bouton "Hint"
-- **Nouvelle partie** : Cliquez sur "Restart"
-- **Annuler un coup** : Utilisez le bouton "Undo"
-- **Changer de thème** : Utilisez le bouton "Theme"
-- **Son** : Activez/désactivez avec le bouton "Sound"
+# Accès: http://localhost:4322
+```
 
-### Mode en ligne
-- Le serveur (Noir) commence toujours
-- Le client (Blanc) doit initier la partie
-- Les coups sont synchronisés en temps réel
-- Gestion automatique des déconnexions
+## 📖 Règles du Jeu
 
-## 🎯 Règles du jeu
+1. **Les noirs commencent** toujours
+2. **Coup valide** : Doit encadrer des pions adverses
+3. **Retournement** : Tous les pions encadrés changent de couleur
+4. **Passer** : Si aucun coup valide disponible
+5. **Fin** : Plateau plein ou aucun joueur ne peut jouer
+6. **Victoire** : Joueur avec le plus de pions
 
-1. Les noirs commencent toujours
-2. Un coup valide doit encadrer des pions adverses
-3. Les pions encadrés sont retournés
-4. Si un joueur ne peut pas jouer, son tour est passé
-5. La partie se termine quand :
-   - Le plateau est plein
-   - Aucun joueur ne peut jouer
-   - Un joueur n'a plus de pions
+## 🛠️ Développement
 
-## 🔧 Configuration requise
+### Structure du projet
+```
+projet_final/
+├── app.py              # Serveur principal
+├── src/                # Moteur de jeu et IA
+│   ├── othello_engine.py
+│   ├── othello_ai.c    # IA optimisée C
+│   └── othello_ai_wrapper.py
+├── static/             # Interface web
+├── templates/          # Pages HTML
+├── requirements.txt    # Dépendances
+└── README.md          # Cette documentation
+```
 
-- Python 3.7+
-- Flask
-- Flask-SocketIO
-- Autres dépendances listées dans requirements.txt
+### Tests
+```bash
+# Test IA
+python -c "from src.othello_engine import HardAI; print('IA OK')"
 
-## 🤝 Contribution
+# Test serveur
+curl http://localhost:4322
+```
 
-Les contributions sont les bienvenues ! N'hésitez pas à :
-1. Fork le projet
-2. Créer une branche (`git checkout -b feature/AmazingFeature`)
-3. Commit vos changements (`git commit -m 'Add some AmazingFeature'`)
-4. Push sur la branche (`git push origin feature/AmazingFeature`)
-5. Ouvrir une Pull Request
+## 🔧 Configuration Système
+
+### Dépendances
+- **Python 3.7+**
+- **Flask** + **Flask-SocketIO**
+- **Extension C** (optionnelle, améliore les performances IA)
+
+### Compatibilité
+- ✅ **Windows** (avec Visual Studio Build Tools pour IA C)
+- ✅ **Linux** (avec build-essential pour IA C)  
+- ✅ **MacOS** (avec Xcode tools pour IA C)
+- ✅ **Raspberry Pi** (ARM compatible)
 
 ## 📝 Licence
 
-Ce projet est sous licence MIT. Voir le fichier `LICENSE` pour plus de détails.
+MIT License - Voir `LICENSE` pour détails.
 
-## 👥 Auteurs
+## 👥 Contribution
 
-- Votre nom
-- Autres contributeurs
+1. Fork le projet
+2. Créer une branche (`git checkout -b feature/nouvelle-fonctionnalite`)
+3. Commit (`git commit -m 'Ajouter nouvelle fonctionnalité'`)
+4. Push (`git push origin feature/nouvelle-fonctionnalite`)
+5. Pull Request
 
-## 🙏 Remerciements
+---
 
-- La communauté Flask pour leurs ressources et support
-- Les contributeurs open source pour leurs bibliothèques
+🎉 **Projet prêt à l'emploi** - Lancez `python app.py` et amusez-vous !

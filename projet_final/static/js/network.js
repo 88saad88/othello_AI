@@ -37,6 +37,9 @@ class NetworkManager {
         this.wsSocket = null;
         this.tcpHost = 'localhost';
         this.tcpPort = 4321;
+
+        this.lastSentMessage = null; // Protection contre les messages dupliqués
+        this.lastMessageTime = 0;
     }
 
     log(message, type = 'info') {
@@ -392,6 +395,22 @@ class NetworkManager {
     }
 
     sendMove(move, player) {
+        // Protection contre les messages dupliqués
+        const currentMessage = `1|${move}|${player}`;
+        const currentTime = Date.now();
+        
+        console.log(`[NetworkManager] [SENDMOVE CALLED] move: ${move}, player: ${player}`);
+        console.log(`[NetworkManager] [SENDMOVE STACK]`, new Error().stack);
+        
+        if (this.lastSentMessage === currentMessage && (currentTime - this.lastMessageTime) < 1000) {
+            console.log('[NetworkManager] [ANTI-DUPLICATE] Ignoring duplicate move message:', currentMessage);
+            return;
+        }
+        
+        this.lastSentMessage = currentMessage;
+        this.lastMessageTime = currentTime;
+        
+        console.log('[NetworkManager] Sending move message:', currentMessage);
         this.send({ 
             type: 'move', 
             move: move, 

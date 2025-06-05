@@ -4,12 +4,14 @@ import socket
 import threading
 import time
 import uuid
+import random
 from flask import Flask, render_template, request, jsonify, session
 from flask_socketio import SocketIO, emit
-from src.othello_engine import GameManager, Player
+from src.othello_engine import GameManager, Player, OthelloBoard, EasyAI, MediumAI, HardAI
 
 app = Flask(__name__)
 app.secret_key = 'your_secret_key_here'
+
 socketio = SocketIO(app, cors_allowed_origins="*")
 
 # Global game instances for different clients
@@ -22,7 +24,7 @@ websocket_to_tcp_bridge = {}  # Map WebSocket session ID to TCP client socket
 network_game_state = {
     'current_turn': 'B',  # B for Black (P1), W for White (P2)
     'game_active': False,
-    'players': {}  # Will store role assignments
+    'players': {}  # Will store socket -> role mapping (e.g., {socket: 'P1'})
 }
 
 # Global state for the TCP server
@@ -108,6 +110,63 @@ def get_ai_move():
             'success': True,
             'move': ai_move,
             'game_state': result['game_state']
+        })
+    else:
+        return jsonify({
+            'success': False,
+            'message': 'No valid AI move available'
+        })
+
+@app.route('/api/game/ai-suggestion', methods=['POST'])
+def get_ai_suggestion():
+    """Get AI move suggestion WITHOUT applying it to the board"""
+    data = request.get_json()
+    difficulty = data.get('difficulty', 'hard')  # easy, medium, hard
+    board_state = data.get('board_state')  # Optional - use provided board state
+    current_player = data.get('current_player', 'B')  # B or W
+    
+    # Create a temporary game instance with the provided state
+    if board_state:
+        temp_game = GameManager()
+        temp_game.board = OthelloBoard()
+        
+        # Convert board state
+        for r in range(8):
+            for c in range(8):
+                if board_state[r][c] == 'black':
+                    temp_game.board.board[r][c] = Player.BLACK
+                elif board_state[r][c] == 'white':
+                    temp_game.board.board[r][c] = Player.WHITE
+                else:
+                    temp_game.board.board[r][c] = None
+        
+        # Set current player
+        temp_game.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
+        
+        # Use temp game for AI calculation
+        game_for_ai = temp_game
+    else:
+        # Use current game state
+        game_for_ai = get_game_instance()
+    
+    # Get AI suggestion without modifying the board
+    if difficulty == 'easy':
+        ai_player = EasyAI()
+    elif difficulty == 'medium':
+        ai_player = MediumAI()
+    elif difficulty == 'hard':
+        ai_player = HardAI()
+    else:
+        return jsonify({'success': False, 'message': 'Invalid difficulty'})
+    
+    player_enum = Player.BLACK if current_player == 'black' else Player.WHITE
+    move = ai_player.get_move(game_for_ai.board, player_enum)
+    
+    if move:
+        return jsonify({
+            'success': True,
+            'move': move.to_notation(),
+            'move_coords': {'row': move.row, 'col': move.col}
         })
     else:
         return jsonify({
@@ -321,32 +380,64 @@ def convert_json_to_pipe(json_message):
 # Network game functions (TCP server for direct connections)
 def handle_client_connection(client_socket, addr):
     """Handles a single TCP client's connection and all its messages."""
+    global network_game_state
+    
     print(f"🔗 Client TCP connecté: {addr}")
     
     # Add client to connections list
     client_connections.append(client_socket)
     
-    # Assign role based on connection order
+    # Assign role based on connection order and update players dict
     client_index = len(client_connections) - 1
     role = "P1" if client_index == 0 else "P2"
+    
+    # Store the mapping between socket and role
+    network_game_state['players'][client_socket] = role
     
     print(f"👤 Rôle assigné au client {addr}: {role}")
     
     # Send role assignment according to protocol
     send_tcp_message(client_socket, f"-1|{role}")
     
+    # Auto-initialize game when both players are connected
+    if len(client_connections) == 2:
+        print("🎮 Deux joueurs connectés - Initialisation automatique du jeu")
+        
+        # Initialize or reset shared game for network play
+        game_instances['network_game'] = GameManager()
+        print("Reset/Created network game instance")
+        
+        # Reset turn management
+        network_game_state['current_turn'] = 'B'  # Black always starts
+        network_game_state['game_active'] = True
+        print(f"✅ Jeu initialisé automatiquement. Tour actuel: {network_game_state['current_turn']}")
+        print("🎯 P1 (Black) peut maintenant jouer le premier coup")
+    
     buffer = ""
+    consecutive_errors = 0  # Track consecutive errors to prevent loops
     
     try:
         while True:
-            # Receive data
+            # Receive data with much longer timeout for AI games
+            client_socket.settimeout(300.0)  # 5 minute timeout instead of 30 seconds
             data = client_socket.recv(1024)
             if not data:
-                print(f"🔌 Client {addr} ({role}) déconnecté")
+                print(f"🔌 Client {addr} ({role}) déconnecté (no data)")
                 break
             
+            # Reset consecutive errors on successful receive
+            consecutive_errors = 0
+            
             # Decode and add to buffer
-            buffer += data.decode('utf-8')
+            try:
+                buffer += data.decode('utf-8')
+            except UnicodeDecodeError as e:
+                print(f"⚠️ Erreur de décodage UTF-8 de {addr} ({role}): {e}")
+                consecutive_errors += 1
+                if consecutive_errors > 3:
+                    print(f"❌ Trop d'erreurs consécutives pour {addr} ({role})")
+                    break
+                continue
             
             # Process complete messages (ending with \n)
             while '\n' in buffer:
@@ -358,23 +449,27 @@ def handle_client_connection(client_socket, addr):
                 
                 print(f"📨 Message reçu de {addr} ({role}): {message}")
                 
-                # Process message using existing protocol logic
+                # Process message using protocol logic
                 response = process_protocol_message(message, role)
                 
                 if response is not None:
                     if response.startswith("1|"):
-                        # This is a move broadcast - send to all clients
-                        print(f"📡 Diffusion du coup: {response}")
-                        broadcast_to_tcp_clients(response, exclude_socket=client_socket)
+                        # This is a move broadcast - for AI vs AI, send to EVERYONE (including sender)
+                        print(f"📡 Diffusion du coup à TOUS les clients: {response}")
+                        broadcast_to_tcp_clients(response, exclude_socket=None)  # No exclusion for AI vs AI
                     elif response.startswith("2|"):
                         # This is a game end - send to all clients
                         print(f"🏁 Fin de partie: {response}")
                         broadcast_to_tcp_clients(response)
                     else:
-                        # Direct response to sender only
+                        # Direct response to sender only (errors, etc.)
                         print(f"📤 Réponse à {addr} ({role}): {response}")
                         send_tcp_message(client_socket, response)
                 
+    except socket.timeout:
+        print(f"⏰ Timeout pour client {addr} ({role}) après 5 minutes")
+    except ConnectionResetError:
+        print(f"🔌 Connexion réinitialisée par {addr} ({role})")
     except Exception as e:
         print(f"❌ Erreur avec client {addr} ({role}): {e}")
         
@@ -389,6 +484,15 @@ def handle_client_connection(client_socket, addr):
         if client_socket in client_connections:
             client_connections.remove(client_socket)
         
+        # Remove from players dict
+        if client_socket in network_game_state['players']:
+            del network_game_state['players'][client_socket]
+        
+        # If we're down to less than 2 players, deactivate the game
+        if len(client_connections) < 2:
+            network_game_state['game_active'] = False
+            print("⚠️ Moins de 2 joueurs - Jeu désactivé")
+        
         print(f"📊 Clients restants: {len(client_connections)}")
 
 def send_tcp_message(sock, message):
@@ -396,9 +500,33 @@ def send_tcp_message(sock, message):
     try:
         if not message.endswith('\n'):
             message += '\n'
+        
+        # Set a longer timeout for sending to handle AI delays
+        sock.settimeout(30.0)  # 30 seconds timeout for sending (was 5)
         sock.sendall(message.encode('utf-8'))
+        sock.settimeout(None)  # Reset to blocking mode for receives
+        
+    except socket.timeout:
+        print(f"❌ Timeout sending TCP message: {message.strip()}")
+        # Remove the problematic connection
+        if sock in client_connections:
+            client_connections.remove(sock)
+            print(f"🧹 Removed timed-out connection from client list")
+    except ConnectionResetError:
+        print(f"❌ Connection reset while sending TCP message: {message.strip()}")
+        if sock in client_connections:
+            client_connections.remove(sock)
+            print(f"🧹 Removed reset connection from client list")
+    except BrokenPipeError:
+        print(f"❌ Broken pipe while sending TCP message: {message.strip()}")
+        if sock in client_connections:
+            client_connections.remove(sock)
+            print(f"🧹 Removed broken connection from client list")
     except Exception as e:
-        print(f"Error sending TCP message: {e}")
+        print(f"❌ Error sending TCP message '{message.strip()}': {e}")
+        if sock in client_connections:
+            client_connections.remove(sock)
+            print(f"🧹 Removed failed connection from client list")
 
 def is_valid_move_format(move):
     """Check if move is in correct format (e.g., 'A1', 'H8', 'NONE')"""
@@ -415,14 +543,42 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
     if not message:
         return
     
-    for client_socket in client_connections[:]:  # Copy list to avoid modification during iteration
+    # Create a copy of the list to avoid modification during iteration
+    clients_copy = client_connections[:]
+    recipients = [sock for sock in clients_copy if sock != exclude_socket]
+    
+    print(f"🔄 Broadcasting to {len(recipients)} clients (excluding sender): {message.strip()}")
+    print(f"   Total clients: {len(clients_copy)}, Excluded: {exclude_socket is not None}")
+    
+    failed_connections = []
+    
+    for i, client_socket in enumerate(clients_copy):
         if client_socket != exclude_socket:
             try:
+                print(f"  → Client {i+1}: {message.strip()}")
                 send_tcp_message(client_socket, message)
-            except:
-                # Remove dead connections
-                if client_socket in client_connections:
-                    client_connections.remove(client_socket)
+            except Exception as e:
+                # Mark connection as failed
+                print(f"  ✗ Client {i+1}: Connection failed ({e}), marking for removal")
+                failed_connections.append(client_socket)
+        else:
+            print(f"  ✗ Client {i+1}: EXCLUDED (sender)")
+    
+    # Clean up failed connections
+    for failed_sock in failed_connections:
+        if failed_sock in client_connections:
+            client_connections.remove(failed_sock)
+            print(f"🧹 Removed failed connection from client list")
+            
+        # Also clean up from players dict if needed
+        if failed_sock in network_game_state.get('players', {}):
+            del network_game_state['players'][failed_sock]
+    
+    # Update game state if we have less than 2 players
+    if len(client_connections) < 2 and network_game_state.get('game_active', False):
+        network_game_state['game_active'] = False
+        print("⚠️ Game deactivated due to insufficient players after broadcast cleanup")
+        print(f"📊 Remaining clients: {len(client_connections)}")
 
 def process_protocol_message(message, role):
     """Process network game messages using the specified protocol format"""
@@ -438,35 +594,23 @@ def process_protocol_message(message, role):
         return "-5"  # Message misunderstood
     
     if code == 0:  # Initialize game
-        print(f"Received game initialization from {role}")
-        # Initialize shared game for network play
-        if 'network_game' not in game_instances:
-            game_instances['network_game'] = GameManager()
-            print("Created network game instance")
-        else:
-            # Reset existing game to initial state
-            game_instances['network_game'].reset_game()
-            print("Reset existing network game instance")
+        print(f"Received game initialization request from {role}")
+        
+        # Check if we have enough players connected
+        if len(client_connections) < 2:
+            print(f"⚠️ Pas assez de joueurs connectés ({len(client_connections)}/2)")
+            return "-2"  # Internal error - not enough players
+        
+        # Force initialization regardless of current state
+        game_instances['network_game'] = GameManager()
+        print("Force-initialized network game instance")
         
         # Reset turn management
         network_game_state['current_turn'] = 'B'  # Black always starts
         network_game_state['game_active'] = True
-        print(f"Game initialized successfully for {role}. Current turn: {network_game_state['current_turn']}")
-        print("P2 has initialized the game. P1 should now play the first move.")
+        print(f"✅ Jeu initialisé manuellement suite à la demande de {role}. Tour actuel: {network_game_state['current_turn']}")
         
-        # Find P1 client and trigger first move via a special internal message
-        for i, client in enumerate(client_connections[:]):
-            if i == 0:  # First connected client is P1
-                try:
-                    # Send a signal to P1 that it should play the first move
-                    trigger_message = "PLAY_FIRST"
-                    print(f"Sending first move trigger to P1: {trigger_message}")
-                    client.send(trigger_message.encode() + b'\n')
-                except Exception as e:
-                    print(f"Failed to send first move trigger to P1: {e}")
-        
-        # NO RESPONSE to P2 - P1 will play the first move as response to initialization
-        return None
+        return None  # No response - let players start making moves
     
     elif code == 1:  # Play move
         if len(parts) != 3:
@@ -478,11 +622,31 @@ def process_protocol_message(message, role):
         if player not in ['B', 'W']:
             return "-3"  # Illegal move
         
-        # CHECK TURN - This is the key fix!
+        # Validate move format
+        if not is_valid_move_format(move_notation):
+            return "-5"  # Message misunderstood - invalid format
+        
+        # Auto-activate game if we have 2 players but game is not active
+        if not network_game_state['game_active'] and len(client_connections) >= 2:
+            print(f"🔄 Auto-activation du jeu pour {role} ({player})")
+            if 'network_game' not in game_instances:
+                game_instances['network_game'] = GameManager()
+            network_game_state['game_active'] = True
+            network_game_state['current_turn'] = 'B'  # Black always starts
+            print(f"✅ Jeu auto-activé. Tour actuel: {network_game_state['current_turn']}")
+        
+        # Check if game is active
         if not network_game_state['game_active']:
             print(f"Game not active, rejecting move from {role} ({player})")
             return "-3"  # Illegal move - game not active
         
+        # Validate role vs player mapping
+        expected_player = 'B' if role == 'P1' else 'W'
+        if player != expected_player:
+            print(f"Role mismatch! {role} tried to play as {player}, expected {expected_player}")
+            return "-3"  # Illegal move - wrong role
+        
+        # Check turn
         if player != network_game_state['current_turn']:
             print(f"Wrong turn! Expected {network_game_state['current_turn']}, got {player} from {role}")
             return "-3"  # Illegal move - not your turn!
@@ -497,6 +661,7 @@ def process_protocol_message(message, role):
                 player_enum = Player.BLACK if player == 'B' else Player.WHITE
                 valid_moves = game.board.get_valid_moves(player_enum)
                 if valid_moves:
+                    print(f"⚠️ {player} tried to pass but has valid moves: {[m.to_notation() for m in valid_moves]}")
                     return "-3"  # Illegal move - can't skip when moves available
                 else:
                     # Valid skip - switch turns
@@ -510,12 +675,12 @@ def process_protocol_message(message, role):
                         # Game over - neither player can move
                         print(f"Game over detected after {player} NONE")
                         network_game_state['game_active'] = False
-                        winner = game.get_winner()
+                        winner = game.board.get_winner()
                         if winner:
                             winner_code = winner.value
                         else:
                             winner_code = "NONE"  # Draw
-                        return f"2|{winner_code}"  # End of game message
+                        return f"2|{winner_code}"
                     else:
                         # Opponent can play - broadcast the NONE move
                         return f"1|NONE|{player}"
@@ -524,14 +689,11 @@ def process_protocol_message(message, role):
         # Handle regular move
         game = game_instances.get('network_game')
         if not game:
+            print("⚠️ Network game instance not found, creating new one")
             game = GameManager()
             game_instances['network_game'] = game
         
-        # Make the move
-        from src.othello_engine import Player
-        player_enum = Player.BLACK if player == 'B' else Player.WHITE
-        
-        # Use GameManager's make_move with notation
+        # Make the move using GameManager
         result = game.make_move(move_notation, player)
         
         if result['success']:
@@ -540,18 +702,26 @@ def process_protocol_message(message, role):
             print(f"Move {move_notation} by {player} successful. New turn: {network_game_state['current_turn']}")
             
             # Check if next player has valid moves
+            from src.othello_engine import Player
             next_player_enum = Player.WHITE if network_game_state['current_turn'] == 'W' else Player.BLACK
             next_valid_moves = game.board.get_valid_moves(next_player_enum)
             
             if not next_valid_moves:
                 # Next player has no moves - check if current player can play again
-                current_player_enum = player_enum
+                current_player_enum = Player.BLACK if player == 'B' else Player.WHITE
                 current_valid_moves = game.board.get_valid_moves(current_player_enum)
                 
                 if current_valid_moves:
-                    # Current player can play again - switch back
+                    # Next player must pass - automatically handle it
+                    next_player_code = 'W' if player == 'B' else 'B'
+                    print(f"Next player {next_player_code} has no moves - automatic pass")
+                    
+                    # Switch back to current player
                     network_game_state['current_turn'] = player
-                    print(f"Next player has no moves. {player} plays again.")
+                    print(f"After automatic pass, {player} plays again.")
+                    
+                    # Return the move to be broadcast
+                    return f"1|{move_notation}|{player}"
                 else:
                     # Game over - no one can move
                     print(f"Game over - no valid moves for either player")
@@ -563,11 +733,22 @@ def process_protocol_message(message, role):
                         winner_code = "NONE"
                     return f"2|{winner_code}"
             
-            # Broadcast move to all clients
-            broadcast_message = f"1|{move_notation}|{player}"
-            return broadcast_message
+            # Check if game is over (board full or winner determined)
+            if game.is_game_over():
+                network_game_state['game_active'] = False
+                winner = game.board.get_winner()
+                if winner:
+                    winner_code = winner.value
+                else:
+                    winner_code = "NONE"
+                
+                # Return move first, game end will be handled separately
+                return f"1|{move_notation}|{player}"
+            
+            # Normal move - return to be broadcast by caller
+            return f"1|{move_notation}|{player}"
         else:
-            print(f"Invalid move {move_notation} by {player}")
+            print(f"Invalid move {move_notation} by {player}: {result.get('message', 'Unknown error')}")
             return "-3"  # Illegal move
     
     elif code == 2:  # End of game
@@ -578,41 +759,54 @@ def process_protocol_message(message, role):
         if winner not in ['B', 'W', 'NONE']:
             return "-5"  # Incorrect format
         
-        print(f"Game ended with winner: {winner}")
-        network_game_state['game_active'] = False
-        # Simply acknowledge the game end - no more responses
-        return "-1"
+        print(f"Game end claimed by {role} with winner: {winner}")
+        
+        # Verify the game is actually over and winner is correct
+        game = game_instances.get('network_game')
+        if game and game.is_game_over():
+            actual_winner = game.board.get_winner()
+            actual_winner_code = actual_winner.value if actual_winner else "NONE"
+            
+            if winner == actual_winner_code:
+                network_game_state['game_active'] = False
+                return None  # Correct game end, no response needed
+            else:
+                return "-5"  # Wrong winner claimed
+        else:
+            return "-5"  # Game not actually over
     
     elif code == 3:  # Resign
         # Player resigns - opponent wins
-        opponent = 'W' if role == 'P1' else 'B'  # P1 is typically Black
+        opponent_wins = 'W' if role == 'P1' else 'B'  # P1 is Black, so if P1 resigns, White wins
         network_game_state['game_active'] = False
-        return f"2|{opponent}"
+        print(f"{role} resigned, {opponent_wins} wins")
+        return f"2|{opponent_wins}"
     
-    elif code == 4:  # Timeout
-        # Player claims timeout - they win
-        winner = 'B' if role == 'P1' else 'W'  # P1 is typically Black
+    elif code == 4:  # Timeout claim
+        # Player claims opponent timed out - they win
+        claimer_wins = 'B' if role == 'P1' else 'W'  # P1 is Black
         network_game_state['game_active'] = False
-        return f"2|{winner}"
+        print(f"{role} claimed timeout, {claimer_wins} wins")
+        return f"2|{claimer_wins}"
     
-    elif code == -1:  # OK response
-        return None  # No response needed for OK
-    
-    elif code == -6:  # Move lost
+    elif code == -6:  # Move lost - resend the move
         if len(parts) != 3:
             return "-5"  # Incorrect format
         
         move_notation = parts[1].upper()
         player = parts[2].upper()
         
-        # Re-process the lost move
+        print(f"Move lost message from {role}: {move_notation} by {player}")
+        # Re-process the lost move as a regular move
         return process_protocol_message(f"1|{move_notation}|{player}", role)
     
-    # Handle other response codes (-2, -3, -5, -7) - no response needed
-    elif code in [-2, -3, -5, -7]:
-        return None
+    # Handle response codes that don't need responses
+    elif code in [-1, -2, -3, -5, -7]:
+        print(f"Received response code {code} from {role}")
+        return None  # No response needed for response codes
     
     else:
+        print(f"Unknown protocol code {code} from {role}")
         return "-5"  # Unknown code
 
 def process_network_message(message, role):
