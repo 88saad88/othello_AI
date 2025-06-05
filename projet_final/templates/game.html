@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Othello - Jeu</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Othello</h1>
+        <div class="game-info">
+            <div class="score">
+                <div class="player black">Noir: <span id="black-score">2</span></div>
+                <div class="player white">Blanc: <span id="white-score">2</span></div>
+            </div>
+            <div class="current-player">Joueur actuel: <span id="current-player">Noir</span></div>
+        </div>
+
+        <div class="main-mode-selector">
+            <button id="solo-mode-btn" class="main-mode-btn active">Mode Solo</button>
+            <button id="online-mode-btn" class="main-mode-btn">Mode En Ligne</button>
+        </div>
+
+        <div class="game-modes" id="solo-modes">
+            <button id="pvp-btn" class="mode-btn active">Joueur vs Joueur</button>
+            <button id="ai-easy-btn" class="mode-btn">IA Facile</button>
+            <button id="ai-medium-btn" class="mode-btn">IA Moyenne</button>
+            <button id="ai-hard-btn" class="mode-btn">IA Difficile</button>
+        </div>
+
+        <div class="game-modes" id="online-modes" style="display: none;"></div>
+
+        <div class="board" id="game-board">
+            <!-- Le plateau sera généré dynamiquement en JavaScript -->
+        </div>
+
+        <div class="controls">
+            <button id="restart-btn">Nouvelle Partie</button>
+            <button id="undo-btn">Annuler Coup</button>
+            <button id="hint-btn">Indice</button>
+            <button id="sound-btn">🔊 Son</button>
+            <button id="theme-btn">🌙 Thème</button>
+            <button id="voice-btn">🎤 Reconnaissance Vocale</button>
+            <button id="resign-btn">Abandonner</button>
+            <button id="toggle-comms-btn">Journal de Communication</button>
+        </div>
+
+        <div class="game-init-status">
+            <div id="player-role"></div>
+            <div id="game-status-message">En attente des joueurs...</div>
+            <button id="init-game-btn" style="display: none;">Initier la Partie (P2)</button>
+        </div>
+
+        <div id="comms-log-section" style="display: none;">
+            <h3>Journal de Communication</h3>
+            <div id="comms-log"></div>
+        </div>
+
+        <div id="listening-indicator" style="display: none;">
+            🎙️ Écoute en cours...
+        </div>
+
+        <div class="game-status">
+            <div id="status-message"></div>
+            <div class="move-history" id="move-history"></div>
+        </div>
+    </div>
+
+    <!-- Modale de fin de partie -->
+    <div id="game-over-modal" class="modal">
+        <div class="modal-content">
+            <h2 class="modal-title">Partie Terminée</h2>
+            <p class="modal-message" id="game-over-message"></p>
+            <div class="modal-buttons">
+                <button class="modal-button primary" id="new-game-modal-btn">Nouvelle Partie</button>
+                <button class="modal-button secondary" id="close-modal-btn">Fermer</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sons -->
+    <audio id="place-sound" class="sound-effect" preload="none">
+        <source src="{{ url_for('static', filename='sounds/place.mp3') }}" type="audio/mpeg">
+    </audio>
+    <audio id="flip-sound" class="sound-effect" preload="none">
+        <source src="{{ url_for('static', filename='sounds/flip.mp3') }}" type="audio/mpeg">
+    </audio>
+    <audio id="game-over-sound" class="sound-effect" preload="none">
+        <source src="{{ url_for('static', filename='sounds/game-over.mp3') }}" type="audio/mpeg">
+    </audio>
+
+    <!-- Scripts -->
+    <script src="{{ url_for('static', filename='js/network.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/ai.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/game.js') }}"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Initialiser le jeu
+            window.othelloGame = new OthelloGame();
+
+            // Gérer le journal de communication
+            const toggleCommsBtn = document.getElementById('toggle-comms-btn');
+            const commsLogSection = document.getElementById('comms-log-section');
+            
+            toggleCommsBtn.addEventListener('click', () => {
+                const isHidden = commsLogSection.style.display === 'none';
+                commsLogSection.style.display = isHidden ? 'block' : 'none';
+            });
+
+            // Gérer la reconnaissance vocale
+            const voiceBtn = document.getElementById('voice-btn');
+            const listeningIndicator = document.getElementById('listening-indicator');
+            let isListening = false;
+
+            voiceBtn.addEventListener('click', () => {
+                isListening = !isListening;
+                if (isListening) {
+                    listeningIndicator.style.display = 'block';
+                    voiceBtn.textContent = '🛑 Arrêter la Reconnaissance';
+                    startListening();
+                } else {
+                    listeningIndicator.style.display = 'none';
+                    voiceBtn.textContent = '🎤 Reconnaissance Vocale';
+                }
+            });
+
+            function startListening() {
+                if (!isListening) return;
+
+                fetch('/api/voice', { method: 'POST' })
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.status === 'success') {
+                            const row = data.row;
+                            const col = data.col;
+                            if (window.othelloGame) {
+                                window.othelloGame.executeMoveAndAnimate(row, col);
+                            }
+                        }
+                        if (isListening) {
+                            startListening();
+                        }
+                    })
+                    .catch(error => {
+                        console.error('Erreur de reconnaissance vocale:', error);
+                        if (isListening) {
+                            startListening();
+                        }
+                    });
+            }
+        });
+    </script>
+</body>
+</html>
