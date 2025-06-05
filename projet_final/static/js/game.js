@@ -1265,6 +1265,10 @@ class OthelloGame {
             console.error("NetworkManager not initialized. Cannot setup network handlers.");
             return;
         }
+        
+        // Initialize flag for first move
+        this.shouldPlayFirstMove = false;
+        
         // Bind all network callbacks to this instance
         this.networkManager.onGameInitiatedByOpponent = this.onGameInitiatedByOpponent.bind(this);
         this.networkManager.onOpponentMoveReceived = this.onOpponentMoveReceived.bind(this);
@@ -1283,11 +1287,45 @@ class OthelloGame {
                 this.serverStatusElement.textContent = isServer ? "Server (Black)" : "Client (White)";
             }
         };
+        
+        // Add a special handler to detect when P2 has initialized and P1 should play first
+        this.networkManager.onGameReady = (data) => {
+            console.log('[Game] Game ready detected:', data);
+            
+            // This is called when P1 receives any signal that the game has started
+            if (this.networkManager.role === 'P1' && this.shouldPlayFirstMove) {
+                console.log('[Game] P1 detected game start - playing first move immediately');
+                this.shouldPlayFirstMove = false; // Reset flag
+                this.gameStatusMessageElement.textContent = "Game started! Black AI playing first move...";
+                
+                // Trigger P1's first move immediately
+                setTimeout(() => {
+                    this.makeNetworkAIMoveWithTimeout();
+                }, 100);
+            }
+        };
+        
         // Handle moves
         this.networkManager.on(1, this.onOpponentMoveReceived.bind(this));
         
         // Handle game over
         this.networkManager.on(2, this.onGameEnded.bind(this));
+        
+        // Handle OK messages - this might indicate game initialization completed
+        this.networkManager.on(-1, (data) => {
+            console.log('[Game] Received OK/acknowledgment:', data);
+            
+            // If P1 receives any OK after role assignment, it might mean P2 initialized
+            if (this.networkManager.role === 'P1' && this.shouldPlayFirstMove) {
+                console.log('[Game] P1 detected possible game initialization via OK - triggering first move');
+                this.shouldPlayFirstMove = false;
+                this.gameStatusMessageElement.textContent = "Game started! Black AI playing first move...";
+                
+                setTimeout(() => {
+                    this.makeNetworkAIMoveWithTimeout();
+                }, 100);
+            }
+        });
     }
 
     setupSocketListeners() {
@@ -1320,26 +1358,51 @@ class OthelloGame {
             console.log('Role assigned by server:', role);
             this.networkManager.role = role;
             if (this.playerRoleElement) {
-                this.playerRoleElement.textContent = `Your role: ${role} (${role === 'P1' ? 'Black' : 'White'})`;
+                this.playerRoleElement.textContent = `Your role: ${role} (${role === 'P1' ? 'Black - Server' : 'White - Client'})`;
             }
-            this.gameStatusMessageElement.textContent = `Role assigned: ${role}. Waiting for game to start...`;
+            
+            // FORCE IA vs IA MODE FOR ONLINE immediately
+            this.gameMode = 'ia-vs-ia';
+            console.log('FORCED IA vs IA mode for online game');
             
             if (role === 'P1') {
-                // P1 (Black) - attend l'initialisation par P2, puis joue le premier coup
-                console.log("P1 (Black) role assigned - waiting for P2 to initialize game");
+                // P1 (Black) - Server - Will play first when P2 initializes
+                console.log("P1 (Black) role assigned - will play first move when P2 initializes");
+                this.gameStatusMessageElement.textContent = `Role assigned: ${role} (Black). Waiting for client to initialize...`;
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) {
-                    boardElement.style.pointerEvents = 'none'; // Désactivé jusqu'à game_ready
+                    boardElement.style.pointerEvents = 'none'; // Block human interaction
                 }
                 this.initGameButton.style.display = 'none';
+                
+                // Initialize board and prepare for first move
+                this.initializeBoard();
+                this.currentPlayer = 'black'; // Black starts
+                document.getElementById('current-player').textContent = 'Black';
+                this.updateValidMoves();
+                
+                // P1 will play first move when it receives any network activity indicating game started
+                // We set up a trigger to wait for P2's initialization completion
+                console.log("P1 ready to play first move when game starts");
+                
+                // Set a flag to indicate P1 should play when the game starts
+                this.shouldPlayFirstMove = true;
+                
             } else if (role === 'P2') {
-                // P2 (White) - NetworkManager enverra automatiquement le code 0
-                console.log("P2 (White) role assigned - NetworkManager will send code 0 automatically");
+                // P2 (White) - Client - NetworkManager already sent code 0
+                console.log("P2 (White) role assigned - NetworkManager sent code 0, waiting for P1's first move");
+                this.gameStatusMessageElement.textContent = `Role assigned: ${role} (White). Waiting for Black's first move...`;
                 const boardElement = document.getElementById('game-board');
                 if (boardElement) {
-                    boardElement.style.pointerEvents = 'none'; // Désactivé jusqu'à que P1 joue
+                    boardElement.style.pointerEvents = 'none'; // Wait for P1 first move
                 }
                 this.initGameButton.style.display = 'none';
+                
+                // Initialize board state
+                this.initializeBoard();
+                this.currentPlayer = 'black'; // Black starts
+                document.getElementById('current-player').textContent = 'Black';
+                this.updateValidMoves();
             }
         });
         
@@ -1459,7 +1522,8 @@ class OthelloGame {
         console.log(`[Game Event] Processing opponent's move. Move: ${move}, Made by: ${playerWhoMadeTheMoveProtocol}`);
         this.lastMoveTimestamp = Date.now();
         
-        this.clearNetworkAITimeout(); // Clear any pending AI timeout since a move (opponent or our AI via server) was processed
+        // IMPORTANT: Reset AI thinking state when we receive any move
+        this.clearNetworkAITimeout();
         this.isNetworkAIThinking = false;
         
         this.hasReceivedFirstMove = true; // Mark that network activity is happening
@@ -1508,33 +1572,26 @@ class OthelloGame {
         const boardElement = document.getElementById('game-board');
         if (isMyTurnNow) {
             if (this.validMoves.size > 0) {
-                if (boardElement) boardElement.style.pointerEvents = 'auto'; // Enable board for human or AI
-                this.gameStatusMessageElement.textContent = "Your turn!";
+                if (boardElement) boardElement.style.pointerEvents = 'none'; // Keep board blocked for AI vs AI
+                this.gameStatusMessageElement.textContent = `${this.currentPlayer.toUpperCase()} AI thinking...`;
             } else {
                 // No valid moves for me, but it's my turn (e.g., I must pass, or AI will send NONE)
-                if (boardElement) boardElement.style.pointerEvents = 'none'; // Can't click if no valid moves
-                this.gameStatusMessageElement.textContent = `No valid moves for ${this.currentPlayer}. Waiting for AI to pass or server to switch turn.`;
-                // If it's AI vs AI, and it's our AI's turn but no moves, it should send 'NONE'
-                if (this.gameMode === 'ia-vs-ia') {
-                     console.log(`[${this.currentPlayer.toUpperCase()} AI] No valid moves. Will attempt to send NONE.`);
-                     // AI will realize it has no moves and its makeNetworkAIMoveWithTimeout will handle sending NONE
-                     setTimeout(() => this.makeNetworkAIMoveWithTimeout(), 300); // Slightly longer delay for clarity
-                }
+                if (boardElement) boardElement.style.pointerEvents = 'none';
+                this.gameStatusMessageElement.textContent = `No valid moves for ${this.currentPlayer}. AI will pass...`;
             }
         } else {
             // Not my turn
             if (boardElement) boardElement.style.pointerEvents = 'none';
-            this.gameStatusMessageElement.textContent = `Waiting for ${this.currentPlayer}'s move...`;
+            this.gameStatusMessageElement.textContent = `Waiting for ${this.currentPlayer.toUpperCase()} AI...`;
         }
         
         // Check for game over *after* all state is settled and UI reflects whose turn it is
         if (this.checkGameOver()) {
             console.log('[onOpponentMoveReceived] Game Over detected.');
-            // checkGameOver internally calls showGameOver, which should handle final UI and onGameEnded if applicable.
             return; 
         }
 
-        // AI vs AI logic: If it's our AI's turn now and there are moves
+        // AI vs AI logic: If it's our AI's turn now - IMMEDIATE TRIGGER
         if (this.gameMode === 'ia-vs-ia' && isMyTurnNow && this.validMoves.size > 0) {
             console.log(`[${this.currentPlayer.toUpperCase()} AI] FORCING IMMEDIATE AI TRIGGER! Valid moves: ${this.validMoves.size}`);
             // IMMEDIATE TRIGGER - NO DELAY

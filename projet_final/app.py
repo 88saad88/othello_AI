@@ -257,6 +257,11 @@ def convert_pipe_to_json(pipe_message):
     if not parts:
         return {"type": "unknown", "message": pipe_message}
     
+    # Handle special internal messages
+    if pipe_message.strip() == "PLAY_FIRST":
+        print(f"Converting PLAY_FIRST trigger: {pipe_message}")
+        return {"type": "play_first_trigger", "message": "P1 should play first move now"}
+    
     try:
         code = int(parts[0])
     except ValueError:
@@ -267,31 +272,31 @@ def convert_pipe_to_json(pipe_message):
             print(f"Converting role assignment message: {pipe_message}")
             return {"type": "role_assigned", "role": parts[1]}
         else:
-            print(f"Converting OK/game_ready message: {pipe_message}")
-            return {"type": "game_ready", "message": "Game initialized successfully"}
+            print(f"Converting OK message: {pipe_message}")
+            return {"type": "ok", "message": "OK"}
     elif code == 1:  # Move
         if len(parts) == 3:
-            # Don't include game_state in JSON response to avoid extra data
+            # Include move data in JSON response for client synchronization
             return {
                 "type": "opponent_move",
                 "move": parts[1],
                 "player": parts[2]
             }
     elif code == 2:  # Game end
-        if len(parts) > 1:
-            return {"type": "game_over", "winner": parts[1]}
-        else:
-            return {"type": "game_over", "winner": "NONE"}
-    elif code == -3:
-        return {"type": "illegal_move", "message": "Invalid move"}
-    elif code == -5:
-        return {"type": "message_misunderstood", "message": "Message not understood"}
+        winner = parts[1] if len(parts) > 1 else "NONE"
+        return {"type": "game_over", "winner": winner}
     elif code == -2:
-        return {"type": "internal_error", "message": "Server error"}
+        return {"type": "internal_error", "message": "Server internal error"}
+    elif code == -3:
+        return {"type": "illegal_move", "message": "Illegal move"}
+    elif code == -5:
+        return {"type": "message_misunderstood", "message": "Message misunderstood"}
+    elif code == -6:
+        return {"type": "move_lost", "message": "Move lost"}
     elif code == -7:
         return {"type": "game_aborted", "message": "Game aborted"}
     
-    return {"type": "unknown", "code": code, "message": pipe_message}
+    return {"type": "unknown", "message": pipe_message}
 
 def convert_json_to_pipe(json_message):
     """Convert JSON message to pipe format"""
@@ -431,7 +436,23 @@ def process_protocol_message(message, role):
             print("Reset existing network game instance")
         
         print(f"Game initialized successfully for {role}")
-        return "-1"  # Simple OK response
+        print("P2 has initialized the game. P1 should now play the first move.")
+        
+        # Find P1 client and trigger first move via a special internal message
+        # We'll send a special message to P1 to indicate it should play first
+        for i, client in enumerate(client_connections[:]):
+            if i == 0:  # First connected client is P1
+                try:
+                    # Send a signal to P1 that it should play the first move
+                    # We'll use a custom internal code for this
+                    trigger_message = "PLAY_FIRST"
+                    print(f"Sending first move trigger to P1: {trigger_message}")
+                    client.send(trigger_message.encode() + b'\n')
+                except Exception as e:
+                    print(f"Failed to send first move trigger to P1: {e}")
+        
+        # NO RESPONSE to P2 - P1 will play the first move as response to initialization
+        return None
     
     elif code == 1:  # Play move
         if len(parts) != 3:

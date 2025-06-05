@@ -206,18 +206,39 @@ class NetworkManager {
                         this.log('P2 auto-sent initialization message', 'info');
                     }, 200); // Petit délai pour s'assurer que la connexion est stable
                 } else {
-                    console.log('[NetworkManager] P1 (Black) assigned - waiting for P2 to initialize game');
+                    console.log('[NetworkManager] P1 (Black) assigned - waiting for P2 to initialize game, then will play first move');
                 }
+                
+                // For P1, we need to trigger game start when P2 initializes
+                // This happens by monitoring for the first move received
                 
                 if (this.messageHandlers.has(-1)) {
                     this.messageHandlers.get(-1)(this.role);
                 }
                 break;
                 
-            case 'game_ready':
-                this.log(`Game ready: ${message.message}`, 'success');
+            case 'ok':
+                this.log(`Server OK received - Game is ready to start!`, 'success');
+                
+                // TRIGGER game_ready event for the game logic when we receive OK
+                // This happens when P2 sends code 0 and server broadcasts -1 to all
                 if (this.onGameReady) {
-                    this.onGameReady(message);
+                    this.onGameReady({
+                        message: 'Game initialized successfully',
+                        role: this.role
+                    });
+                }
+                break;
+                
+            case 'play_first_trigger':
+                this.log(`Received first move trigger - P1 should play now!`, 'success');
+                
+                // This is the signal for P1 to play the first move
+                if (this.onGameReady) {
+                    this.onGameReady({
+                        message: 'Game started - P1 plays first',
+                        role: this.role
+                    });
                 }
                 break;
                 
