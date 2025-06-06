@@ -4,6 +4,8 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+#include <pthread.h>
+#include <float.h>
 
 // Compatibilité multi-plateforme pour threading
 #ifdef _WIN32
@@ -130,12 +132,12 @@ typedef struct {
 
 static struct {
     EndgameEntry* entries;
-    int size;
+    int size;game
     int capacity;
     pthread_mutex_t mutex;
 } endgame_db;
 
-// Enhanced position weights for different game phases
+// Weight arrays for different game phases
 static const int opening_weights[BOARD_SIZE][BOARD_SIZE] = {
     {120, -20, 20, 5, 5, 20, -20, 120},
     {-20, -40, -5, -5, -5, -5, -40, -20},
@@ -150,24 +152,58 @@ static const int opening_weights[BOARD_SIZE][BOARD_SIZE] = {
 static const int midgame_weights[BOARD_SIZE][BOARD_SIZE] = {
     {100, -10, 10, 5, 5, 10, -10, 100},
     {-10, -20, -5, -5, -5, -5, -20, -10},
-    {10, -5, 5, 3, 3, 5, -5, 10},
+    {10, -5, 10, 3, 3, 10, -5, 10},
     {5, -5, 3, 3, 3, 3, -5, 5},
     {5, -5, 3, 3, 3, 3, -5, 5},
-    {10, -5, 5, 3, 3, 5, -5, 10},
+    {10, -5, 10, 3, 3, 10, -5, 10},
     {-10, -20, -5, -5, -5, -5, -20, -10},
     {100, -10, 10, 5, 5, 10, -10, 100}
 };
 
 static const int endgame_weights[BOARD_SIZE][BOARD_SIZE] = {
-    {200, -20, 20, 10, 10, 20, -20, 200},
-    {-20, -40, -10, -10, -10, -10, -40, -20},
-    {20, -10, 20, 10, 10, 20, -10, 20},
-    {10, -10, 10, 10, 10, 10, -10, 10},
-    {10, -10, 10, 10, 10, 10, -10, 10},
-    {20, -10, 20, 10, 10, 20, -10, 20},
-    {-20, -40, -10, -10, -10, -10, -40, -20},
-    {200, -20, 20, 10, 10, 20, -20, 200}
+    {80, -5, 5, 3, 3, 5, -5, 80},
+    {-5, -10, -3, -3, -3, -3, -10, -5},
+    {5, -3, 5, 2, 2, 5, -3, 5},
+    {3, -3, 2, 2, 2, 2, -3, 3},
+    {3, -3, 2, 2, 2, 2, -3, 3},
+    {5, -3, 5, 2, 2, 5, -3, 5},
+    {-5, -10, -3, -3, -3, -3, -10, -5},
+    {80, -5, 5, 3, 3, 5, -5, 80}
 };
+
+// Time manager structure
+static struct {
+    float base_time;
+    float phase_multipliers[3];  // For each game phase
+    float complexity_multiplier;
+    float critical_position_multiplier;
+    int min_time;
+    int max_time;
+    float learning_rate;
+} time_manager = {
+    .base_time = 5.0,
+    .phase_multipliers = {1.0, 1.2, 1.5},  // Opening, Midgame, Endgame
+    .complexity_multiplier = 0.1,
+    .critical_position_multiplier = 1.5,
+    .min_time = 1,
+    .max_time = 30,
+    .learning_rate = 0.1
+};
+
+// Move cache structure
+static struct {
+    unsigned long long hash;
+    Move best_move;
+    time_t timestamp;
+} move_cache[1000];
+
+// Endgame database structure
+static struct {
+    EndgameEntry* entries;
+    int size;
+    int capacity;
+    pthread_mutex_t mutex;
+} endgame_db;
 
 // Thread-specific search state
 typedef struct {
@@ -180,36 +216,6 @@ typedef struct {
     SearchState* state;
     int result;
 } ThreadData;
-
-// Add move caching structure
-typedef struct {
-    unsigned long long hash;
-    Move best_move;
-    time_t timestamp;
-} MoveCache;
-
-static MoveCache move_cache[1000];  // Cache for recent moves
-
-// Add dynamic time management
-typedef struct {
-    float base_time;
-    float phase_multipliers[3];  // For each game phase
-    float complexity_multiplier;
-    float critical_position_multiplier;
-    int min_time;
-    int max_time;
-    float learning_rate;
-} TimeManager;
-
-static TimeManager time_manager = {
-    .base_time = 20.0,
-    .phase_multipliers = {0.7, 1.0, 1.8},  // Opening, Midgame, Endgame
-    .complexity_multiplier = 1.0,
-    .critical_position_multiplier = 1.3,
-    .min_time = 5,
-    .max_time = 60,
-    .learning_rate = 0.1
-};
 
 // Function declarations
 void init_globals(void);
@@ -347,7 +353,68 @@ void init_zobrist(void) {
     }
 }
 
-// Initialize global structures
+// Add error handling for thread operations
+#define THREAD_CHECK(expr) do { \
+    int ret = (expr); \
+    if (ret != 0) { \
+        fprintf(stderr, "Thread error at %s:%d: %s\n", __FILE__, __LINE__, strerror(ret)); \
+        return NULL; \
+    } \
+} while(0)
+
+// Add memory allocation check macro
+#define MEM_CHECK(ptr) do { \
+    if ((ptr) == NULL) { \
+        fprintf(stderr, "Memory allocation failed at %s:%d\n", __FILE__, __LINE__); \
+        return NULL; \
+    } \
+} while(0)
+
+// Define should_prune function
+int should_prune(Board* board, int depth, int alpha, int beta, int best_score, int phase) {
+    // Don't prune at root or in endgame
+    if (depth <= 1 || phase == ENDGAME) {
+        return 0;
+    }
+
+    // Futility pruning
+    int futility_margin;
+    switch (phase) {
+        case OPENING:
+            futility_margin = FUTILITY_MARGIN_OPENING;
+            break;
+        case MIDGAME:
+            futility_margin = FUTILITY_MARGIN_MIDGAME;
+            break;
+        default:
+            futility_margin = FUTILITY_MARGIN_ENDGAME;
+    }
+
+    if (best_score + futility_margin <= alpha) {
+        return 1;
+    }
+
+    // Razor pruning
+    int razor_margin;
+    switch (phase) {
+        case OPENING:
+            razor_margin = RAZOR_MARGIN_OPENING;
+            break;
+        case MIDGAME:
+            razor_margin = RAZOR_MARGIN_MIDGAME;
+            break;
+        default:
+            razor_margin = RAZOR_MARGIN_ENDGAME;
+    }
+
+    if (best_score + razor_margin <= alpha) {
+        return 1;
+    }
+
+    return 0;
+}
+
+// Modify init_globals with proper memory checks
 void init_globals(void) {
     // Initialize transposition table
     globals.transposition_table = calloc(HASH_SIZE, sizeof(TTEntry));
@@ -355,6 +422,51 @@ void init_globals(void) {
         fprintf(stderr, "Failed to allocate transposition table\n");
         exit(1);
     }
+    
+    // Initialize pattern database
+    pattern_db.capacity = 10000;
+    pattern_db.patterns = calloc(pattern_db.capacity, sizeof(Pattern));
+    if (!pattern_db.patterns) {
+        fprintf(stderr, "Failed to allocate pattern database\n");
+        free(globals.transposition_table);
+        exit(1);
+    }
+    
+    // Initialize endgame database
+    endgame_db.capacity = 50000;
+    endgame_db.entries = calloc(endgame_db.capacity, sizeof(EndgameEntry));
+    if (!endgame_db.entries) {
+        fprintf(stderr, "Failed to allocate endgame database\n");
+        free(globals.transposition_table);
+        free(pattern_db.patterns);
+        exit(1);
+    }
+    
+    // Initialize mutexes with error checking
+    int ret = pthread_mutex_init(&globals.mutex, NULL);
+    if (ret != 0) {
+        fprintf(stderr, "Failed to initialize globals mutex: %s\n", strerror(ret));
+        cleanup_globals();
+        exit(1);
+    }
+    
+    ret = pthread_mutex_init(&pattern_db.mutex, NULL);
+    if (ret != 0) {
+        fprintf(stderr, "Failed to initialize pattern_db mutex: %s\n", strerror(ret));
+        cleanup_globals();
+        exit(1);
+    }
+    
+    ret = pthread_mutex_init(&endgame_db.mutex, NULL);
+    if (ret != 0) {
+        fprintf(stderr, "Failed to initialize endgame_db mutex: %s\n", strerror(ret));
+        cleanup_globals();
+        exit(1);
+    }
+    
+    // Initialize other globals
+    pattern_db.size = 0;
+    endgame_db.size = 0;
     
     // Initialize killer moves
     for (int i = 0; i < MAX_DEPTH; i++) {
@@ -365,37 +477,10 @@ void init_globals(void) {
     }
     
     // Initialize history table
-    for (int i = 0; i < BOARD_SIZE; i++) {
-        for (int j = 0; j < BOARD_SIZE; j++) {
-            globals.history_table[i][j] = 0;
-        }
-    }
+    memset(globals.history_table, 0, sizeof(globals.history_table));
     
     // Initialize Zobrist table
     init_zobrist();
-    
-    // Initialize mutex
-    pthread_mutex_init(&globals.mutex, NULL);
-    
-    // Initialize pattern database
-    pattern_db.capacity = 10000;
-    pattern_db.patterns = calloc(pattern_db.capacity, sizeof(Pattern));
-    pattern_db.size = 0;
-    pthread_mutex_init(&pattern_db.mutex, NULL);
-    
-    // Initialize endgame database
-    endgame_db.capacity = 50000;
-    endgame_db.entries = calloc(endgame_db.capacity, sizeof(EndgameEntry));
-    endgame_db.size = 0;
-    pthread_mutex_init(&endgame_db.mutex, NULL);
-    
-    // Initialize move cache
-    for (int i = 0; i < 1000; i++) {
-        move_cache[i].hash = 0;
-        move_cache[i].timestamp = 0;
-        move_cache[i].best_move.row = -1;
-        move_cache[i].best_move.col = -1;
-    }
 }
 
 // Cleanup global structures
@@ -1059,28 +1144,6 @@ int is_endgame(Board* board) {
     return 0;  // Not endgame yet
 }
 
-// Pruning heuristic function
-int should_prune(Board* board, int depth, int alpha, int beta, int best_score, int phase) {
-    // Simple pruning based on depth and phase
-    if (depth <= 2) return 0;  // Don't prune at low depths
-    
-    // Futility pruning based on phase
-    int futility_margin;
-    switch (phase) {
-        case OPENING: futility_margin = FUTILITY_MARGIN_OPENING; break;
-        case MIDGAME: futility_margin = FUTILITY_MARGIN_MIDGAME; break;
-        case ENDGAME: futility_margin = FUTILITY_MARGIN_ENDGAME; break;
-        default: futility_margin = 150;
-    }
-    
-    // If current best score + margin is still below alpha, prune
-    if (best_score + futility_margin < alpha) {
-        return 1;
-    }
-    
-    return 0;  // Don't prune
-}
-
 // Update pattern success rate
 void update_pattern_success(Pattern* pattern, int success) {
     pattern->frequency++;
@@ -1148,6 +1211,11 @@ void compress_endgame_db(void) {
 // Parallel search implementation  
 void* parallel_search_thread(void* arg) {
     ThreadData* data = (ThreadData*)arg;
+    if (!data) {
+        fprintf(stderr, "Invalid thread data\n");
+        return NULL;
+    }
+    
     data->result = negamax(&data->board, data->depth, data->alpha, data->beta, 
                           data->player, data->hash, data->state);
     return NULL;
@@ -1202,24 +1270,35 @@ Move get_best_move(Board* board, char player, int max_depth) {
     pthread_t threads[MAX_THREADS];
     int active_threads = 0;
     
-    // Start parallel search for top moves
+    // Start parallel search for top moves with error handling
     for (int i = 0; i < move_count && i < MAX_THREADS; i++) {
         thread_data[i].board = *board;
         make_move(thread_data[i].board.board, moves[i].row, moves[i].col, player);
-        thread_data[i].depth = state.depth - 1;  // Use adjusted depth
+        thread_data[i].depth = state.depth - 1;
         thread_data[i].alpha = -9999;
         thread_data[i].beta = 9999;
         thread_data[i].player = (player == 1) ? 2 : 1;
         thread_data[i].hash = board->hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
         thread_data[i].state = &state;
         
-        pthread_create(&threads[i], NULL, parallel_search_thread, &thread_data[i]);
+        int ret = pthread_create(&threads[i], NULL, parallel_search_thread, &thread_data[i]);
+        if (ret != 0) {
+            fprintf(stderr, "Failed to create thread %d: %s\n", i, strerror(ret));
+            // Clean up previously created threads
+            for (int j = 0; j < i; j++) {
+                pthread_join(threads[j], NULL);
+            }
+            return moves[0];  // Return first move as fallback
+        }
         active_threads++;
     }
     
-    // Wait for all threads to complete
+    // Wait for all threads to complete with error handling
     for (int i = 0; i < active_threads; i++) {
-        pthread_join(threads[i], NULL);
+        int ret = pthread_join(threads[i], NULL);
+        if (ret != 0) {
+            fprintf(stderr, "Failed to join thread %d: %s\n", i, strerror(ret));
+        }
     }
     
     // Find best move from thread results
