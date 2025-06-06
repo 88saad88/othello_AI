@@ -1953,6 +1953,9 @@ function toggleTheme() {
     } else if (body.getAttribute('data-theme') === 'dark') {
         body.setAttribute('data-theme', 'custom');
         if (themeBtn) themeBtn.textContent = '🎨 Thème';
+    } else if (body.getAttribute('data-theme') === 'custom') {
+        body.setAttribute('data-theme', 'neon');
+        if (themeBtn) themeBtn.textContent = '💚 Thème';
     } else {
         body.setAttribute('data-theme', 'light');
         if (themeBtn) themeBtn.textContent = '☀️ Thème';
