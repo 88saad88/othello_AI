@@ -1,0 +1,169 @@
+   rv = self.handle_user_exception(e)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1820, in full_dispatch_request
+    rv = self.dispatch_request()
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1796, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/app.py", line 158, in get_ai_suggestion
+    ai_player = HardAI()
+                ^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_engine.py", line 435, in __init__
+    from .othello_ai_wrapper import HardAIWrapper
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_ai_wrapper.py", line 54
+    int ret = pthread_mutex_lock(&globals.mutex);
+        ^^^
+SyntaxError: invalid syntax
+Client -> Bridge -> TCP: 1|H6|W
+TCP -> Bridge -> Client: 1|H6|W
+TCP -> Bridge -> Client: 1|G1|B
+192.168.1.171 - - [06/Jun/2025 22:24:13] "POST /api/game/ai-suggestion HTTP/1.1" 500 -
+Traceback (most recent call last):
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2548, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/flask_socketio/__init__.py", line 42, in __call__
+    return super().__call__(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/engineio/middleware.py", line 74, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2528, in wsgi_app
+    response = self.handle_exception(e)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2525, in wsgi_app
+    response = self.full_dispatch_request()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1822, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1820, in full_dispatch_request
+    rv = self.dispatch_request()
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1796, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/app.py", line 158, in get_ai_suggestion
+    ai_player = HardAI()
+                ^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_engine.py", line 435, in __init__
+    from .othello_ai_wrapper import HardAIWrapper
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_ai_wrapper.py", line 54
+    int ret = pthread_mutex_lock(&globals.mutex);
+        ^^^
+SyntaxError: invalid syntax
+Client -> Bridge -> TCP: 1|H7|W
+TCP -> Bridge -> Client: 1|H7|W
+TCP -> Bridge -> Client: 1|B7|B
+192.168.1.171 - - [06/Jun/2025 22:24:14] "POST /api/game/ai-suggestion HTTP/1.1" 500 -
+Traceback (most recent call last):
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2548, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/flask_socketio/__init__.py", line 42, in __call__
+    return super().__call__(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/engineio/middleware.py", line 74, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2528, in wsgi_app
+    response = self.handle_exception(e)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2525, in wsgi_app
+    response = self.full_dispatch_request()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1822, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1820, in full_dispatch_request
+    rv = self.dispatch_request()
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1796, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/app.py", line 158, in get_ai_suggestion
+    ai_player = HardAI()
+                ^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_engine.py", line 435, in __init__
+    from .othello_ai_wrapper import HardAIWrapper
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_ai_wrapper.py", line 54
+    int ret = pthread_mutex_lock(&globals.mutex);
+        ^^^
+SyntaxError: invalid syntax
+Client -> Bridge -> TCP: 1|F3|W
+TCP -> Bridge -> Client: 1|F3|W
+TCP -> Bridge -> Client: 1|A5|B
+192.168.1.171 - - [06/Jun/2025 22:24:15] "POST /api/game/ai-suggestion HTTP/1.1" 500 -
+Traceback (most recent call last):
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2548, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/flask_socketio/__init__.py", line 42, in __call__
+    return super().__call__(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/engineio/middleware.py", line 74, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2528, in wsgi_app
+    response = self.handle_exception(e)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2525, in wsgi_app
+    response = self.full_dispatch_request()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1822, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1820, in full_dispatch_request
+    rv = self.dispatch_request()
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1796, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/app.py", line 158, in get_ai_suggestion
+    ai_player = HardAI()
+                ^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_engine.py", line 435, in __init__
+    from .othello_ai_wrapper import HardAIWrapper
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_ai_wrapper.py", line 54
+    int ret = pthread_mutex_lock(&globals.mutex);
+        ^^^
+SyntaxError: invalid syntax
+Client -> Bridge -> TCP: 1|C7|W
+TCP -> Bridge -> Client: 1|C7|W
+TCP -> Bridge -> Client: 1|H1|B
+192.168.1.171 - - [06/Jun/2025 22:24:16] "POST /api/game/ai-suggestion HTTP/1.1" 500 -
+Traceback (most recent call last):
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2548, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/flask_socketio/__init__.py", line 42, in __call__
+    return super().__call__(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/.local/lib/python3.11/site-packages/engineio/middleware.py", line 74, in __call__
+    return self.wsgi_app(environ, start_response)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2528, in wsgi_app
+    response = self.handle_exception(e)
+               ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 2525, in wsgi_app
+    response = self.full_dispatch_request()
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1822, in full_dispatch_request
+    rv = self.handle_user_exception(e)
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1820, in full_dispatch_request
+    rv = self.dispatch_request()
+         ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3/dist-packages/flask/app.py", line 1796, in dispatch_request
+    return self.ensure_sync(self.view_functions[rule.endpoint])(**view_args)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/app.py", line 158, in get_ai_suggestion
+    ai_player = HardAI()
+                ^^^^^^^^
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_engine.py", line 435, in __init__
+    from .othello_ai_wrapper import HardAIWrapper
+  File "/home/aristide/Documents/projects6/projet_final/src/othello_ai_wrapper.py", line 54
+    int ret = pthread_mutex_lock(&globals.mutex);
+        ^^^
+SyntaxError: invalid syntax
