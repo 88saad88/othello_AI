@@ -949,6 +949,69 @@ int is_endgame(Board* board) {
     return empty_count <= 12;  // Endgame with 12 or fewer empty squares
 }
 
+// Pruning heuristic function
+int should_prune(Board* board, int depth, int alpha, int beta, int best_score, int phase) {
+    // Simple pruning based on depth and phase
+    if (depth <= 2) return 0;  // Don't prune at low depths
+    
+    // Futility pruning based on phase
+    int futility_margin;
+    switch (phase) {
+        case OPENING: futility_margin = FUTILITY_MARGIN_OPENING; break;
+        case MIDGAME: futility_margin = FUTILITY_MARGIN_MIDGAME; break;
+        case ENDGAME: futility_margin = FUTILITY_MARGIN_ENDGAME; break;
+        default: futility_margin = 150;
+    }
+    
+    // If current best score + margin is still below alpha, prune
+    if (best_score + futility_margin < alpha) {
+        return 1;
+    }
+    
+    return 0;  // Don't prune
+}
+
+// Update pattern success rate
+void update_pattern_success(Pattern* pattern, int success) {
+    pattern->frequency++;
+    pattern->success_rate = (pattern->success_rate * (pattern->frequency - 1) + success) / pattern->frequency;
+    pattern->last_used = time(NULL);
+}
+
+// Aspiration window search implementation
+int aspiration_window_search(Board* board, int depth, int alpha, int beta, char player, SearchState* state) {
+    int window = ASPIRATION_WINDOW;
+    int best_score = -9999;
+    int current_alpha = alpha;
+    int current_beta = beta;
+    
+    while (current_alpha <= current_beta) {
+        int score = negamax(board, depth, current_alpha, current_beta, player, board->hash, state);
+        
+        if (score <= current_alpha) {
+            // Fail low - expand window downward
+            current_alpha = alpha;
+            current_beta = score + window;
+        } else if (score >= current_beta) {
+            // Fail high - expand window upward
+            current_alpha = score - window;
+            current_beta = beta;
+        } else {
+            // Score within window
+            return score;
+        }
+        
+        window *= 2;  // Exponentially expand window
+        
+        // Prevent infinite loop
+        if (window > 10000) {
+            return negamax(board, depth, alpha, beta, player, board->hash, state);
+        }
+    }
+    
+    return best_score;
+}
+
 // Compress endgame database
 void compress_endgame_db(void) {
     pthread_mutex_lock(&endgame_db.mutex);
