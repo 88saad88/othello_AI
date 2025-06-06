@@ -32,8 +32,8 @@ python_include = sys.prefix + '/include/python' + sys.version[:3]
 
 # Extension C pour l'IA optimisée
 othello_ai_module = Extension(
-    'othello_ai',  # ← Version simple qui marche
-    sources=['src/othello_ai_simple.c'],  # ← Utilise la version simple
+    'othello_ai',  # ← Version complexe optimisée
+    sources=['src/othello_ai.c'],  # ← CORRIGÉ: version complexe avec toutes tes améliorations !
     include_dirs=['src'],
     extra_compile_args=extra_compile_args,
     extra_link_args=extra_link_args
