@@ -132,7 +132,7 @@ typedef struct {
 
 static struct {
     EndgameEntry* entries;
-    int size;game
+    int size;
     int capacity;
     pthread_mutex_t mutex;
 } endgame_db;
@@ -196,14 +196,6 @@ static struct {
     Move best_move;
     time_t timestamp;
 } move_cache[1000];
-
-// Endgame database structure
-static struct {
-    EndgameEntry* entries;
-    int size;
-    int capacity;
-    pthread_mutex_t mutex;
-} endgame_db;
 
 // Thread-specific search state
 typedef struct {
@@ -1380,6 +1372,8 @@ static struct PyModuleDef othello_ai_module = {
     -1,
     OthelloAIMethods
 };
+
+static void cleanup_module(void);
 
 PyMODINIT_FUNC PyInit_othello_ai(void) {
     init_globals();
