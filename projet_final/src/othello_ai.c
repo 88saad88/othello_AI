@@ -962,7 +962,30 @@ void learn_from_position(Board* board, int score, int success) {
     if (pattern_db.size < MAX_PATTERNS) {
         Pattern new_pattern;
         // Initialize new pattern based on current position
-        // ... (pattern initialization code)
+        new_pattern.size = 0;
+        new_pattern.score = score;
+        new_pattern.frequency = 1;
+        new_pattern.success_rate = success ? 1.0 : 0.0;
+        new_pattern.phase = phase;
+        new_pattern.complexity = 0;
+        new_pattern.win_rate = (score > 0) ? 1.0 : 0.0;
+        new_pattern.last_used = time(NULL);
+        
+        // Initialize positions array (simplified - take key positions)
+        int pos_count = 0;
+        for (int i = 0; i < BOARD_SIZE && pos_count < MAX_PATTERN_SIZE; i++) {
+            for (int j = 0; j < BOARD_SIZE && pos_count < MAX_PATTERN_SIZE; j++) {
+                if (board->board[i][j] != 0) {
+                    new_pattern.positions[pos_count][0] = i;
+                    new_pattern.positions[pos_count][1] = j;
+                    pos_count++;
+                    if (pos_count >= 8) break;  // Limit pattern size
+                }
+            }
+            if (pos_count >= 8) break;
+        }
+        new_pattern.size = pos_count;
+        
         pattern_db.patterns[pattern_db.size++] = new_pattern;
     }
     
@@ -1245,8 +1268,19 @@ static PyObject* py_get_best_move(PyObject* self, PyObject* args) {
         }
     }
     
-    // Initialize Zobrist hashing
-    init_zobrist();
+    // Calculate hash for current board position
+    unsigned long long board_hash = 0;
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board.board[i][j] != 0) {
+                board_hash ^= globals.zobrist_table[i][j][board.board[i][j] - 1];
+            }
+        }
+    }
+    board.hash = board_hash;
+    
+    // Get game phase
+    board.phase = get_phase(&board);
     
     // Get best move
     Move best_move = get_best_move(&board, player, max_depth);
@@ -1270,7 +1304,20 @@ static struct PyModuleDef othello_ai_module = {
 
 PyMODINIT_FUNC PyInit_othello_ai(void) {
     init_globals();
-    return PyModule_Create(&othello_ai_module);
+    PyObject* module = PyModule_Create(&othello_ai_module);
+    if (module == NULL) {
+        cleanup_globals();
+        return NULL;
+    }
+    
+    // Register cleanup function to be called on module exit
+    if (Py_AtExit(cleanup_module) != 0) {
+        Py_DECREF(module);
+        cleanup_globals();
+        return NULL;
+    }
+    
+    return module;
 }
 
 // Module cleanup
