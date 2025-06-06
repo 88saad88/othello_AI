@@ -4,42 +4,32 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
-#include <pthread.h>
 #include <float.h>
 
-// Compatibilité multi-plateforme pour threading
-#ifdef _WIN32
-    #include <windows.h>
-    #define pthread_mutex_t CRITICAL_SECTION
-    #define pthread_mutex_init(m, a) InitializeCriticalSection(m)
-    #define pthread_mutex_destroy(m) DeleteCriticalSection(m)
-    #define pthread_mutex_lock(m) EnterCriticalSection(m)
-    #define pthread_mutex_unlock(m) LeaveCriticalSection(m)
-#else
-    #include <pthread.h>
-#endif
+// 🔥 VERSION ZERO THREADING COMPLÈTEMENT
+// Plus de pthread du tout !
 
 #define BOARD_SIZE 8
-#define MAX_DEPTH 64
+#define MAX_DEPTH 32                // 🔥 Réduit de 64 pour optimiser
 #define MAX_MOVES 64
-#define HASH_SIZE 2000000
-#define MAX_PATTERNS 500
-#define MAX_PATTERN_SIZE 12
-#define MAX_ENDGAME_DB 500000
-#define MAX_THREADS 4
-#define ASPIRATION_WINDOW 50
-#define QUIESCENCE_DEPTH 3
-#define KILLER_MOVES 2
-#define NULL_MOVE_R_OPENING 3
-#define NULL_MOVE_R_MIDGAME 2
+#define HASH_SIZE 250000           // 🔥 Réduit de 2M à 250k pour économiser RAM
+#define MAX_PATTERNS 100           // 🔥 Réduit de 500 à 100
+#define MAX_PATTERN_SIZE 8         // 🔥 Réduit de 12 à 8 
+#define MAX_ENDGAME_DB 50000       // 🔥 Réduit de 500k à 50k
+#define MAX_THREADS 1              // 🔥 Pas de threading sur RPi
+#define ASPIRATION_WINDOW 75       // 🔥 Augmenté pour profondeurs élevées
+#define QUIESCENCE_DEPTH 4         // 🔥 Augmenté pour meilleure précision
+#define KILLER_MOVES 3             // 🔥 Augmenté pour profondeurs élevées
+#define NULL_MOVE_R_OPENING 2      // 🔥 Réduit pour version agressive
+#define NULL_MOVE_R_MIDGAME 2      
 #define NULL_MOVE_R_ENDGAME 1
-#define LMR_MIN_DEPTH 3
-#define FUTILITY_MARGIN_OPENING 150
-#define FUTILITY_MARGIN_MIDGAME 200
-#define FUTILITY_MARGIN_ENDGAME 100
-#define RAZOR_MARGIN_OPENING 300
-#define RAZOR_MARGIN_MIDGAME 400
-#define RAZOR_MARGIN_ENDGAME 200
+#define LMR_MIN_DEPTH 4            // 🔥 Augmenté pour plus de sélectivité
+#define FUTILITY_MARGIN_OPENING 200 // 🔥 Augmenté pour profondeurs élevées
+#define FUTILITY_MARGIN_MIDGAME 250
+#define FUTILITY_MARGIN_ENDGAME 150
+#define RAZOR_MARGIN_OPENING 400   // 🔥 Augmenté pour version agressive
+#define RAZOR_MARGIN_MIDGAME 500
+#define RAZOR_MARGIN_ENDGAME 300
 
 // Game phases
 typedef enum {
@@ -101,7 +91,7 @@ typedef struct {
     float time_used;
 } SearchState;
 
-// Thread-safe global variables
+// 🔥 Variables globales ZERO THREADING
 static struct {
     TTEntry* transposition_table;
     int killer_moves[MAX_DEPTH][KILLER_MOVES][2];
@@ -110,15 +100,13 @@ static struct {
     int nodes_searched;
     int defensive_mode;
     float defensive_threshold;
-    pthread_mutex_t mutex;
 } globals;
 
-// Dynamic pattern database
+// Dynamic pattern database - ZERO THREADING
 static struct {
     Pattern* patterns;
     int size;
     int capacity;
-    pthread_mutex_t mutex;
 } pattern_db;
 
 // Enhanced endgame database
@@ -134,7 +122,6 @@ static struct {
     EndgameEntry* entries;
     int size;
     int capacity;
-    pthread_mutex_t mutex;
 } endgame_db;
 
 // Weight arrays for different game phases
@@ -434,27 +421,7 @@ void init_globals(void) {
         exit(1);
     }
     
-    // Initialize mutexes with error checking
-    int ret = pthread_mutex_init(&globals.mutex, NULL);
-    if (ret != 0) {
-        fprintf(stderr, "Failed to initialize globals mutex: %s\n", strerror(ret));
-        cleanup_globals();
-        exit(1);
-    }
-    
-    ret = pthread_mutex_init(&pattern_db.mutex, NULL);
-    if (ret != 0) {
-        fprintf(stderr, "Failed to initialize pattern_db mutex: %s\n", strerror(ret));
-        cleanup_globals();
-        exit(1);
-    }
-    
-    ret = pthread_mutex_init(&endgame_db.mutex, NULL);
-    if (ret != 0) {
-        fprintf(stderr, "Failed to initialize endgame_db mutex: %s\n", strerror(ret));
-        cleanup_globals();
-        exit(1);
-    }
+    // 🔥 ZERO THREADING = ZERO MUTEX INIT
     
     // Initialize other globals
     pattern_db.size = 0;
@@ -475,18 +442,11 @@ void init_globals(void) {
     init_zobrist();
 }
 
-// Cleanup global structures
+// Cleanup global structures - ZERO THREADING
 void cleanup_globals(void) {
     free(globals.transposition_table);
-    pthread_mutex_destroy(&globals.mutex);
-    
-    // Cleanup pattern database
     free(pattern_db.patterns);
-    pthread_mutex_destroy(&pattern_db.mutex);
-    
-    // Cleanup endgame database
     free(endgame_db.entries);
-    pthread_mutex_destroy(&endgame_db.mutex);
 }
 
 // Enhanced move ordering
@@ -494,10 +454,8 @@ void order_moves(Move* moves, int count, Board* board, int depth) {
     for (int i = 0; i < count; i++) {
         moves[i].score = 0;
         
-        // History heuristic
-        pthread_mutex_lock(&globals.mutex);
+        // History heuristic - DIRECT ACCESS
         moves[i].history_score = globals.history_table[moves[i].row][moves[i].col];
-        pthread_mutex_unlock(&globals.mutex);
         moves[i].score += moves[i].history_score;
         
         // Killer move heuristic
@@ -725,7 +683,7 @@ int evaluate_patterns(Board* board, char player) {
     int score = 0;
     char opponent = (player == 1) ? 2 : 1;
     
-    pthread_mutex_lock(&pattern_db.mutex);
+    // DIRECT ACCESS - NO MUTEX NEEDED
     for (int p = 0; p < pattern_db.size; p++) {
         Pattern* pattern = &pattern_db.patterns[p];
         int match = 1;
@@ -745,7 +703,6 @@ int evaluate_patterns(Board* board, char player) {
             score += pattern->score * (1.0 + pattern->success_rate);
         }
     }
-    pthread_mutex_unlock(&pattern_db.mutex);
     
     return score;
 }
@@ -965,26 +922,22 @@ float calculate_time_limit(Board* board) {
 
 // Update history score
 void update_history_score(int row, int col, int depth) {
-    pthread_mutex_lock(&globals.mutex);
+    // DIRECT ACCESS - ZERO THREADING
     globals.history_table[row][col] += depth * depth;
-    pthread_mutex_unlock(&globals.mutex);
 }
 
-// Update killer move
+// Update killer move - ZERO THREADING
 void update_killer_move(int row, int col, int depth) {
-    pthread_mutex_lock(&globals.mutex);
     for (int j = KILLER_MOVES - 1; j > 0; j--) {
         globals.killer_moves[depth][j][0] = globals.killer_moves[depth][j - 1][0];
         globals.killer_moves[depth][j][1] = globals.killer_moves[depth][j - 1][1];
     }
     globals.killer_moves[depth][0][0] = row;
     globals.killer_moves[depth][0][1] = col;
-    pthread_mutex_unlock(&globals.mutex);
 }
 
-// Enhanced pattern learning
+// Enhanced pattern learning - ZERO THREADING
 void learn_from_position(Board* board, int score, int success) {
-    pthread_mutex_lock(&pattern_db.mutex);
     
     int phase = get_phase(board);
     int complexity = 0;
@@ -1065,8 +1018,6 @@ void learn_from_position(Board* board, int score, int success) {
         
         pattern_db.patterns[pattern_db.size++] = new_pattern;
     }
-    
-    pthread_mutex_unlock(&pattern_db.mutex);
 }
 
 // Enhanced endgame detection
@@ -1179,7 +1130,7 @@ int aspiration_window_search(Board* board, int depth, int alpha, int beta, char 
 
 // Compress endgame database
 void compress_endgame_db(void) {
-    pthread_mutex_lock(&endgame_db.mutex);
+    // ZERO THREADING - DIRECT ACCESS
     
     // Sort by timestamp
     for (int i = 0; i < endgame_db.size - 1; i++) {
@@ -1196,8 +1147,6 @@ void compress_endgame_db(void) {
     if (endgame_db.size > endgame_db.capacity * 0.9) {
         endgame_db.size = endgame_db.capacity * 0.8;
     }
-    
-    pthread_mutex_unlock(&endgame_db.mutex);
 }
 
 // Parallel search implementation  
@@ -1222,10 +1171,22 @@ int get_search_depth(Board* board, int max_depth) {
         }
     }
     
-    // Reduce search depth for non-critical positions
-    if (empty_count > 40) return max_depth - 1;  // Opening
-    if (empty_count > 10) return max_depth - 1;  // Midgame
-    return max_depth;  // Endgame
+    // Version maximale pour montrer la puissance :
+    if (empty_count <= 4) {
+        max_depth = 25;                        // 🔥 Endgame brutal
+    } else if (empty_count <= 8) {
+        max_depth = 20;                        // 🔥 Late game intense  
+    } else if (empty_count <= 12) {
+        max_depth = 18;                        // 🔥 Midgame fort
+    } else if (empty_count <= 20) {
+        max_depth = 16;                        // 🔥 Early midgame solide
+    } else if (empty_count <= 30) {
+        max_depth = 14;                        // 🔥 Opening intelligent
+    } else {
+        max_depth = 12;                        // 🔥 Très early raisonnable
+    }
+    
+    return max_depth;
 }
 
 // Modify get_best_move to use caching and adjusted depth
@@ -1257,52 +1218,36 @@ Move get_best_move(Board* board, char player, int max_depth) {
     // Order moves
     order_moves(moves, move_count, board, max_depth);
     
-    // Create thread data
-    ThreadData thread_data[MAX_THREADS];
-    pthread_t threads[MAX_THREADS];
-    int active_threads = 0;
-    
-    // Start parallel search for top moves with error handling
-    for (int i = 0; i < move_count && i < MAX_THREADS; i++) {
-        thread_data[i].board = *board;
-        make_move(thread_data[i].board.board, moves[i].row, moves[i].col, player);
-        thread_data[i].depth = state.depth - 1;
-        thread_data[i].alpha = -9999;
-        thread_data[i].beta = 9999;
-        thread_data[i].player = (player == 1) ? 2 : 1;
-        thread_data[i].hash = board->hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
-        thread_data[i].state = &state;
-        
-        int ret = pthread_create(&threads[i], NULL, parallel_search_thread, &thread_data[i]);
-        if (ret != 0) {
-            fprintf(stderr, "Failed to create thread %d: %s\n", i, strerror(ret));
-            // Clean up previously created threads
-            for (int j = 0; j < i; j++) {
-                pthread_join(threads[j], NULL);
-            }
-            return moves[0];  // Return first move as fallback
-        }
-        active_threads++;
-    }
-    
-    // Wait for all threads to complete with error handling
-    for (int i = 0; i < active_threads; i++) {
-        int ret = pthread_join(threads[i], NULL);
-        if (ret != 0) {
-            fprintf(stderr, "Failed to join thread %d: %s\n", i, strerror(ret));
-        }
-    }
-    
-    // Find best move from thread results
+    // 🔥 VERSION SIMPLIFIÉE SANS THREADING - Plus fiable sur RPi
     int best_score = -9999;
     Move best_move = moves[0];
     
-    for (int i = 0; i < active_threads; i++) {
-        if (-thread_data[i].result > best_score) {
-            best_score = -thread_data[i].result;
+    printf("🔥 Recherche séquentielle avec profondeur %d\n", state.depth);
+    
+    // Recherche séquentielle avec aspiration window
+    for (int i = 0; i < move_count; i++) {
+        Board temp_board = *board;
+        make_move(temp_board.board, moves[i].row, moves[i].col, player);
+        
+        // Calcul du hash pour la nouvelle position
+        unsigned long long new_hash = board->hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
+        
+        // Recherche avec fenêtre d'aspiration
+        int score = -aspiration_window_search(&temp_board, state.depth - 1, -9999, 9999, 
+                                             (player == 1) ? 2 : 1, &state);
+        
+        printf("🔥 Coup %c%d: score %d\n", 'A' + moves[i].col, moves[i].row + 1, score);
+        
+        if (score > best_score) {
+            best_score = score;
             best_move = moves[i];
+            printf("⭐ Nouveau meilleur coup: %c%d (score %d)\n", 
+                   'A' + best_move.col, best_move.row + 1, best_score);
         }
     }
+    
+    printf("🏆 Coup final sélectionné: %c%d (score %d)\n", 
+           'A' + best_move.col, best_move.row + 1, best_score);
     
     // Cache the result
     for (int i = 999; i > 0; i--) {
