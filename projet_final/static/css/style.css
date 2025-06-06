@@ -37,6 +37,21 @@
     --bg-image: url('../images/background2.jpg');
 }
 
+[data-theme="neon"] {
+    --bg-color: #0f0e23;                     /* Fond sombre avec nuance violette */
+    --container-bg: rgba(30, 41, 59, 0.9);   /* Arrière-plan du conteneur principal */
+    --text-color: #39af84;                   /* Couleur texte principale (vert néon) */
+    --board-color: rgba(15, 23, 42, 0.9);    /* Fond du plateau de jeu */
+    --cell-color: rgba(30, 41, 59, 0.8);     /* Couleur des cellules */
+    --cell-hover-color: rgba(52, 211, 153, 0.1); /* Effet hover */
+    --button-bg: #2faf80;                    /* Boutons vert néon */
+    --button-hover: #10b981;                 /* Effet hover des boutons */
+    --game-info-bg: rgba(15, 23, 42, 0.8);   /* Fond des infos de jeu */
+    --bg-image: radial-gradient(circle at 20% 50%, rgba(52, 211, 153, 0.1) 0%, transparent 50%),
+                radial-gradient(circle at 80% 20%, rgba(139, 92, 246, 0.1) 0%, transparent 50%),
+                radial-gradient(circle at 40% 80%, rgba(59, 130, 246, 0.1) 0%, transparent 50%); /* Effet de particules */
+}
+
 * {
     margin: 0;
     padding: 0;
@@ -171,14 +186,14 @@ h1 {
     justify-content: space-between;
     height: 600px;
     position: absolute;
-    left: -35px;
+    left: 20px;
     top: 0;
     gap: 0;
     z-index: 2;
 }
 
 .coordinates.numbers.left {
-    left: -35px;
+    left: 20px;
 }
 
 .coordinates.numbers div {
