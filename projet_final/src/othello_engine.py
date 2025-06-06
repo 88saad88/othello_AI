@@ -427,6 +427,9 @@ class HardAI(AIPlayer):
     
     def __init__(self):
         super().__init__("hard")
+        self.c_ai = None
+        self.use_c_ai = False
+        self.last_error = None
         try:
             # Import the C AI wrapper
             from .othello_ai_wrapper import HardAIWrapper
@@ -435,7 +438,7 @@ class HardAI(AIPlayer):
             print("🚀 Hard AI: Using C implementation for maximum performance")
         except ImportError as e:
             print(f"⚠️ C AI not available ({e}), falling back to Python implementation")
-            self.use_c_ai = False
+            self.last_error = str(e)
             # Initialize Python fallback
             self.zobrist = Zobrist()
             self.transposition_table = TranspositionTable()
@@ -446,15 +449,23 @@ class HardAI(AIPlayer):
     
     def get_move(self, board: OthelloBoard, player: Player) -> Optional[Move]:
         """Get the best move using C implementation if available, Python fallback otherwise"""
-        if self.use_c_ai:
+        if self.use_c_ai and self.c_ai:
             try:
-                return self.c_ai.get_move(board, player)
+                move = self.c_ai.get_move(board, player)
+                if move is not None:
+                    return move
+                # If C AI returns None, it might be due to an error
+                if self.c_ai.last_error:
+                    print(f"⚠️ C AI returned no move: {self.c_ai.last_error}")
+                    self.use_c_ai = False
             except Exception as e:
                 print(f"⚠️ C AI failed ({e}), using Python fallback")
+                self.last_error = str(e)
                 self.use_c_ai = False
                 # Fall through to Python implementation
         
-        # Python fallback implementation (simplified)
+        # Python fallback implementation
+        print("🧠 Using Python fallback implementation")
         valid_moves = board.get_valid_moves(player)
         if not valid_moves:
             return None
@@ -468,7 +479,7 @@ class HardAI(AIPlayer):
         empty_count = sum(1 for row in board.board for cell in row if cell is None)
         
         if empty_count <= 10:  # Endgame - use exhaustive search
-            depth = empty_count + 2
+            depth = min(empty_count + 2, 12)  # Limit depth
         elif empty_count <= 20:  # Midgame - use deep search
             depth = min(8, empty_count)
         else:  # Opening - use moderate depth
