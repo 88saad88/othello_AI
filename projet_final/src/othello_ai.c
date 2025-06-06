@@ -448,12 +448,14 @@ void order_moves(Move* moves, int count, Board* board, int depth) {
         moves[i].history_score = globals.history_table[moves[i].row][moves[i].col];
         moves[i].score += moves[i].history_score;
         
-        // Killer move heuristic
-        for (int j = 0; j < KILLER_MOVES; j++) {
-            if (moves[i].row == globals.killer_moves[depth][j][0] && 
-                moves[i].col == globals.killer_moves[depth][j][1]) {
-                moves[i].killer_score = 1000;
-                moves[i].score += moves[i].killer_score;
+        // Killer move heuristic avec sécurité
+        if (depth >= 0 && depth < MAX_DEPTH) {
+            for (int j = 0; j < KILLER_MOVES; j++) {
+                if (moves[i].row == globals.killer_moves[depth][j][0] && 
+                    moves[i].col == globals.killer_moves[depth][j][1]) {
+                    moves[i].killer_score = 1000;
+                    moves[i].score += moves[i].killer_score;
+                }
             }
         }
         
@@ -916,14 +918,19 @@ void update_history_score(int row, int col, int depth) {
     globals.history_table[row][col] += depth * depth;
 }
 
-// Update killer move - ZERO THREADING
+// Update killer move - ZERO THREADING avec sécurité
 void update_killer_move(int row, int col, int depth) {
-    for (int j = KILLER_MOVES - 1; j > 0; j--) {
-        globals.killer_moves[depth][j][0] = globals.killer_moves[depth][j - 1][0];
-        globals.killer_moves[depth][j][1] = globals.killer_moves[depth][j - 1][1];
+    // Vérification bounds pour éviter crash
+    if (depth >= 0 && depth < MAX_DEPTH && 
+        row >= 0 && row < BOARD_SIZE && 
+        col >= 0 && col < BOARD_SIZE) {
+        for (int j = KILLER_MOVES - 1; j > 0; j--) {
+            globals.killer_moves[depth][j][0] = globals.killer_moves[depth][j - 1][0];
+            globals.killer_moves[depth][j][1] = globals.killer_moves[depth][j - 1][1];
+        }
+        globals.killer_moves[depth][0][0] = row;
+        globals.killer_moves[depth][0][1] = col;
     }
-    globals.killer_moves[depth][0][0] = row;
-    globals.killer_moves[depth][0][1] = col;
 }
 
 // Enhanced pattern learning - ZERO THREADING
@@ -1166,8 +1173,9 @@ Move get_best_move(Board* board, char player, int max_depth) {
     state.nodes_searched = 0;
     state.quiescence_nodes = 0;
     
-    // Order moves
-    order_moves(moves, move_count, board, max_depth);
+    // Order moves avec depth sécurisé
+    int safe_depth = (state.depth >= 0 && state.depth < MAX_DEPTH) ? state.depth : 0;
+    order_moves(moves, move_count, board, safe_depth);
     
     // 🔥 RASPBERRY PI ULTRA SIMPLE - ZERO PRINTF ZERO CRASH
     int best_score = -9999;
@@ -1178,8 +1186,13 @@ Move get_best_move(Board* board, char player, int max_depth) {
         Board temp_board = *board;
         make_move(temp_board.board, moves[i].row, moves[i].col, player);
         
-        // Calcul du hash pour la nouvelle position
-        unsigned long long new_hash = board->hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
+        // Calcul du hash pour la nouvelle position avec sécurité
+        unsigned long long new_hash = board->hash;
+        if (player >= 1 && player <= 2 && 
+            moves[i].row >= 0 && moves[i].row < BOARD_SIZE && 
+            moves[i].col >= 0 && moves[i].col < BOARD_SIZE) {
+            new_hash ^= globals.zobrist_table[moves[i].row][moves[i].col][player-1];
+        }
         
         // Recherche SIMPLE negamax direct
         int score = -negamax(&temp_board, state.depth - 1, -9999, 9999, 
