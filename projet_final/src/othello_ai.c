@@ -936,9 +936,12 @@ void learn_from_position(Board* board, int score, int success) {
     pthread_mutex_unlock(&pattern_db.mutex);
 }
 
-// Check if position is endgame
+// Enhanced endgame detection
 int is_endgame(Board* board) {
     int empty_count = 0;
+    int total_moves = 0;
+    
+    // Count empty squares
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             if (board->board[i][j] == 0) {
@@ -946,7 +949,58 @@ int is_endgame(Board* board) {
             }
         }
     }
-    return empty_count <= 12;  // Endgame with 12 or fewer empty squares
+    
+    // Multiple criteria for endgame detection
+    if (empty_count <= 8) {
+        return 1;  // Definitely endgame
+    }
+    
+    if (empty_count <= 12) {
+        // Check mobility - if very limited moves, it's endgame
+        Move moves[MAX_MOVES];
+        int player1_moves = get_valid_moves(board->board, 1, moves);
+        int player2_moves = get_valid_moves(board->board, 2, moves);
+        total_moves = player1_moves + player2_moves;
+        
+        // If total mobility is very low, consider it endgame
+        if (total_moves <= 6) {
+            return 1;
+        }
+        
+        // Check for position stability - many stable pieces means endgame
+        int stable_pieces = 0;
+        for (int i = 0; i < BOARD_SIZE; i++) {
+            for (int j = 0; j < BOARD_SIZE; j++) {
+                if (board->board[i][j] != 0) {
+                    // Check if piece is in corner or edge and likely stable
+                    if ((i == 0 || i == 7) && (j == 0 || j == 7)) {
+                        stable_pieces += 3;  // Corners are very stable
+                    } else if (i == 0 || i == 7 || j == 0 || j == 7) {
+                        stable_pieces += 1;  // Edges are somewhat stable
+                    }
+                }
+            }
+        }
+        
+        // If more than half the pieces are in stable positions
+        if (stable_pieces > (64 - empty_count) / 2) {
+            return 1;
+        }
+    }
+    
+    // Check for forced endgame sequences
+    if (empty_count <= 15) {
+        // If one player has very few moves compared to empty squares
+        Move moves[MAX_MOVES];
+        int player1_moves = get_valid_moves(board->board, 1, moves);
+        int player2_moves = get_valid_moves(board->board, 2, moves);
+        
+        if (player1_moves <= 2 || player2_moves <= 2) {
+            return 1;  // Limited mobility indicates endgame
+        }
+    }
+    
+    return 0;  // Not endgame yet
 }
 
 // Pruning heuristic function
