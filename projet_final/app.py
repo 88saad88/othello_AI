@@ -321,11 +321,19 @@ def convert_pipe_to_json(pipe_message):
         if len(parts) >= 3:
             move = parts[1]
             player = parts[2]
-            return {
-                "type": "opponent_move",
-                "move": move,
-                "player": player
-            }
+            if move == "NONE":
+                return {
+                    "type": "opponent_pass",
+                    "move": "NONE",
+                    "player": player,
+                    "message": f"Player {player} passed their turn"
+                }
+            else:
+                return {
+                    "type": "opponent_move",
+                    "move": move,
+                    "player": player
+                }
     
     elif code == 2:  # Game Over
         if len(parts) >= 2:
