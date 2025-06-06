@@ -4,7 +4,18 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
-#include <pthread.h>
+
+// Compatibilité multi-plateforme pour threading
+#ifdef _WIN32
+    #include <windows.h>
+    #define pthread_mutex_t CRITICAL_SECTION
+    #define pthread_mutex_init(m, a) InitializeCriticalSection(m)
+    #define pthread_mutex_destroy(m) DeleteCriticalSection(m)
+    #define pthread_mutex_lock(m) EnterCriticalSection(m)
+    #define pthread_mutex_unlock(m) LeaveCriticalSection(m)
+#else
+    #include <pthread.h>
+#endif
 
 #define BOARD_SIZE 8
 #define MAX_DEPTH 64
@@ -704,6 +715,19 @@ void learn_from_position(Board* board, int score, int success) {
     pthread_mutex_unlock(&pattern_db.mutex);
 }
 
+// Check if position is endgame
+int is_endgame(Board* board) {
+    int empty_count = 0;
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board->board[i][j] == 0) {
+                empty_count++;
+            }
+        }
+    }
+    return empty_count <= 12;  // Endgame with 12 or fewer empty squares
+}
+
 // Compress endgame database
 void compress_endgame_db(void) {
     pthread_mutex_lock(&endgame_db.mutex);
@@ -725,6 +749,92 @@ void compress_endgame_db(void) {
     }
     
     pthread_mutex_unlock(&endgame_db.mutex);
+}
+
+// Main negamax search algorithm with advanced optimizations
+int negamax(Board* board, int depth, int alpha, int beta, char player, unsigned long long hash, SearchState* state) {
+    // Check time limit
+    if (time(NULL) - state->start_time >= state->time_limit) {
+        return 0;  // Time out
+    }
+    
+    state->nodes_searched++;
+    
+    // Check transposition table
+    int tt_index = hash % HASH_SIZE;
+    TTEntry* entry = &globals.transposition_table[tt_index];
+    if (entry->hash == hash && entry->depth >= depth) {
+        return entry->score;
+    }
+    
+    // Terminal node evaluation
+    if (depth <= 0) {
+        int score = quiescence_search(board, QUIESCENCE_DEPTH, alpha, beta, player, state);
+        return score;
+    }
+    
+    // Get valid moves
+    Move moves[MAX_MOVES];
+    int move_count = get_valid_moves(board->board, player, moves);
+    
+    if (move_count == 0) {
+        // No valid moves - pass turn
+        char opponent = (player == 1) ? 2 : 1;
+        Move opponent_moves[MAX_MOVES];
+        int opponent_count = get_valid_moves(board->board, opponent, opponent_moves);
+        
+        if (opponent_count == 0) {
+            // Game over - evaluate final position
+            return evaluate_position(board, player, get_phase(board));
+        }
+        
+        // Pass turn and continue search
+        return -negamax(board, depth - 1, -beta, -alpha, opponent, hash, state);
+    }
+    
+    // Order moves for better pruning
+    order_moves(moves, move_count, board, depth);
+    
+    int best_score = -9999;
+    char flag = 'L';  // Lower bound
+    
+    for (int i = 0; i < move_count; i++) {
+        // Make move on copy
+        Board new_board = *board;
+        make_move(new_board.board, moves[i].row, moves[i].col, player);
+        
+        // Calculate new hash
+        unsigned long long new_hash = hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
+        
+        // Recursive search
+        char opponent = (player == 1) ? 2 : 1;
+        int score = -negamax(&new_board, depth - 1, -beta, -alpha, opponent, new_hash, state);
+        
+        if (score > best_score) {
+            best_score = score;
+            if (score > alpha) {
+                alpha = score;
+                flag = 'E';  // Exact score
+                
+                // Update history and killer moves
+                update_history_score(moves[i].row, moves[i].col, depth);
+                if (score >= beta) {
+                    update_killer_move(moves[i].row, moves[i].col, depth);
+                    flag = 'U';  // Upper bound
+                    break;  // Beta cutoff
+                }
+            }
+        }
+    }
+    
+    // Store in transposition table
+    entry->hash = hash;
+    entry->depth = depth;
+    entry->score = best_score;
+    entry->flag = flag;
+    entry->timestamp = state->start_time;
+    
+    return best_score;
 }
 
 // Parallel search implementation

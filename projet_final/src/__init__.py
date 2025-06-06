@@ -8,7 +8,7 @@ from .othello_engine import GameManager, Player, OthelloBoard
 
 # Try to import C AI extension
 try:
-    from . import othello_ai  # Import from same package
+    import othello_ai  # Import absolu plus simple
     # Make it available as module-level import
     globals()['othello_ai'] = othello_ai
     print("✅ C AI extension loaded successfully")

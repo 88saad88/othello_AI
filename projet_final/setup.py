@@ -21,20 +21,22 @@ extra_link_args = []
 if sys.platform == "win32":
     # Windows avec MSVC
     extra_compile_args = ['/O2', '/W3']
+    extra_link_args = []
 else:
     # Linux/MacOS avec GCC
     extra_compile_args = ['-O3', '-Wall']
+    extra_link_args = []
 
 # Get Python include directory
 python_include = sys.prefix + '/include/python' + sys.version[:3]
 
 # Extension C pour l'IA optimisée
 othello_ai_module = Extension(
-    'othello_ai',
-    sources=['src/othello_ai.c'],
-    include_dirs=[python_include],
-    extra_compile_args=['-O3', '-march=native', '-pthread'],
-    extra_link_args=['-pthread']
+    'othello_ai',  # ← Version simple qui marche
+    sources=['src/othello_ai_simple.c'],  # ← Utilise la version simple
+    include_dirs=['src'],
+    extra_compile_args=extra_compile_args,
+    extra_link_args=extra_link_args
 )
 
 # Configuration du package
