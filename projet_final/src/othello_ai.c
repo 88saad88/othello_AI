@@ -376,12 +376,40 @@ void init_globals(void) {
     
     // Initialize mutex
     pthread_mutex_init(&globals.mutex, NULL);
+    
+    // Initialize pattern database
+    pattern_db.capacity = 10000;
+    pattern_db.patterns = calloc(pattern_db.capacity, sizeof(Pattern));
+    pattern_db.size = 0;
+    pthread_mutex_init(&pattern_db.mutex, NULL);
+    
+    // Initialize endgame database
+    endgame_db.capacity = 50000;
+    endgame_db.entries = calloc(endgame_db.capacity, sizeof(EndgameEntry));
+    endgame_db.size = 0;
+    pthread_mutex_init(&endgame_db.mutex, NULL);
+    
+    // Initialize move cache
+    for (int i = 0; i < 1000; i++) {
+        move_cache[i].hash = 0;
+        move_cache[i].timestamp = 0;
+        move_cache[i].best_move.row = -1;
+        move_cache[i].best_move.col = -1;
+    }
 }
 
 // Cleanup global structures
 void cleanup_globals(void) {
     free(globals.transposition_table);
     pthread_mutex_destroy(&globals.mutex);
+    
+    // Cleanup pattern database
+    free(pattern_db.patterns);
+    pthread_mutex_destroy(&pattern_db.mutex);
+    
+    // Cleanup endgame database
+    free(endgame_db.entries);
+    pthread_mutex_destroy(&endgame_db.mutex);
 }
 
 // Enhanced move ordering
@@ -405,14 +433,19 @@ void order_moves(Move* moves, int count, Board* board, int depth) {
         }
         
         // Position value based on game phase
-        const int* weights;
         switch (board->phase) {
-            case OPENING: weights = (int*)opening_weights; break;
-            case MIDGAME: weights = (int*)midgame_weights; break;
-            case ENDGAME: weights = (int*)endgame_weights; break;
-            default: weights = (int*)position_weights;
+            case OPENING: 
+                moves[i].score += opening_weights[moves[i].row][moves[i].col]; 
+                break;
+            case MIDGAME: 
+                moves[i].score += midgame_weights[moves[i].row][moves[i].col]; 
+                break;
+            case ENDGAME: 
+                moves[i].score += endgame_weights[moves[i].row][moves[i].col]; 
+                break;
+            default: 
+                moves[i].score += position_weights[moves[i].row][moves[i].col];
         }
-        moves[i].score += weights[moves[i].row * BOARD_SIZE + moves[i].col];
     }
     
     // Sort moves by score
@@ -432,13 +465,13 @@ int evaluate_position(Board* board, char player, int phase) {
     int score = 0;
     char opponent = (player == 1) ? 2 : 1;
     
-    // Phase-dependent evaluation
-    const int* weights;
+    // Phase-dependent evaluation - declare variables for weight access
+    const int (*weights)[BOARD_SIZE];
     switch (phase) {
-        case OPENING: weights = (int*)opening_weights; break;
-        case MIDGAME: weights = (int*)midgame_weights; break;
-        case ENDGAME: weights = (int*)endgame_weights; break;
-        default: weights = (int*)position_weights;
+        case OPENING: weights = opening_weights; break;
+        case MIDGAME: weights = midgame_weights; break;
+        case ENDGAME: weights = endgame_weights; break;
+        default: weights = position_weights;
     }
     
     // Position evaluation with enhanced corner control
@@ -447,7 +480,7 @@ int evaluate_position(Board* board, char player, int phase) {
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             if (board->board[i][j] == player) {
-                score += weights[i * BOARD_SIZE + j];
+                score += weights[i][j];
                 // Check if near corner
                 for (int c = 0; c < 4; c++) {
                     if (abs(i - corners[c][0]) <= 1 && abs(j - corners[c][1]) <= 1) {
@@ -455,7 +488,7 @@ int evaluate_position(Board* board, char player, int phase) {
                     }
                 }
             } else if (board->board[i][j] == opponent) {
-                score -= weights[i * BOARD_SIZE + j];
+                score -= weights[i][j];
                 // Penalize opponent's corner control
                 for (int c = 0; c < 4; c++) {
                     if (abs(i - corners[c][0]) <= 1 && abs(j - corners[c][1]) <= 1) {
