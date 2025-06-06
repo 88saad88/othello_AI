@@ -160,6 +160,15 @@ typedef struct {
     int result;
 } ThreadData;
 
+// Add move caching structure
+typedef struct {
+    unsigned long long hash;
+    Move best_move;
+    time_t timestamp;
+} MoveCache;
+
+static MoveCache move_cache[1000];  // Cache for recent moves
+
 // Function declarations
 void init_globals(void);
 void cleanup_globals(void);
@@ -183,6 +192,8 @@ int get_valid_moves(char board[BOARD_SIZE][BOARD_SIZE], char player, Move* moves
 int is_valid_position(int row, int col);
 void make_move(char board[BOARD_SIZE][BOARD_SIZE], int row, int col, char player);
 void init_zobrist(void);
+int get_search_depth(Board* board, int max_depth);
+Move get_best_move(Board* board, char player, int max_depth);
 
 // Default position weights
 static const int position_weights[BOARD_SIZE][BOARD_SIZE] = {
@@ -607,7 +618,7 @@ int get_phase(Board* board) {
     return ENDGAME;  // Endgame
 }
 
-// Calculate time limit based on position
+// Modify calculate_time_limit for better performance
 float calculate_time_limit(Board* board) {
     int empty_count = 0;
     int complexity = 0;
@@ -632,26 +643,26 @@ float calculate_time_limit(Board* board) {
         }
     }
     
-    // Base time calculation
-    float base_time = 30.0;  // Increased base time to 30 seconds
+    // Base time calculation - reduced from 30.0 to 20.0 seconds
+    float base_time = 20.0;
     
     // Adjust time based on game phase and complexity
     float time_multiplier = 1.0;
     switch (board->phase) {
         case OPENING:
-            time_multiplier = 0.8 + (complexity / 100.0);
+            time_multiplier = 0.7 + (complexity / 120.0);  // Reduced from 0.8
             break;
         case MIDGAME:
-            time_multiplier = 1.2 + (complexity / 50.0);
+            time_multiplier = 1.0 + (complexity / 60.0);   // Reduced from 1.2
             break;
         case ENDGAME:
-            time_multiplier = empty_count <= 5 ? 2.0 : 1.5;
+            time_multiplier = empty_count <= 5 ? 1.8 : 1.3;  // Reduced from 2.0/1.5
             break;
     }
     
     // Add buffer for critical positions
     if (empty_count <= 10) {
-        time_multiplier *= 1.5;  // More time in endgame
+        time_multiplier *= 1.3;  // Reduced from 1.5
     }
     
     return base_time * time_multiplier;
@@ -735,8 +746,31 @@ void* parallel_search_thread(void* arg) {
     return NULL;
 }
 
-// Enhanced get_best_move with parallel search
+// Add function to get adjusted search depth
+int get_search_depth(Board* board, int max_depth) {
+    int empty_count = 0;
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board->board[i][j] == 0) empty_count++;
+        }
+    }
+    
+    // Reduce search depth for non-critical positions
+    if (empty_count > 40) return max_depth - 1;  // Opening
+    if (empty_count > 10) return max_depth - 1;  // Midgame
+    return max_depth;  // Endgame
+}
+
+// Modify get_best_move to use caching and adjusted depth
 Move get_best_move(Board* board, char player, int max_depth) {
+    // Check cache first
+    for (int i = 0; i < 1000; i++) {
+        if (move_cache[i].hash == board->hash) {
+            // Cache hit - return cached move
+            return move_cache[i].best_move;
+        }
+    }
+    
     Move moves[MAX_MOVES];
     int move_count = get_valid_moves(board->board, player, moves);
     
@@ -747,7 +781,7 @@ Move get_best_move(Board* board, char player, int max_depth) {
     
     // Initialize search state
     SearchState state;
-    state.depth = max_depth;
+    state.depth = get_search_depth(board, max_depth);  // Use adjusted depth
     state.start_time = time(NULL);
     state.time_limit = calculate_time_limit(board);
     state.nodes_searched = 0;
@@ -765,7 +799,7 @@ Move get_best_move(Board* board, char player, int max_depth) {
     for (int i = 0; i < move_count && i < MAX_THREADS; i++) {
         thread_data[i].board = *board;
         make_move(thread_data[i].board.board, moves[i].row, moves[i].col, player);
-        thread_data[i].depth = max_depth - 1;
+        thread_data[i].depth = state.depth - 1;  // Use adjusted depth
         thread_data[i].alpha = -9999;
         thread_data[i].beta = 9999;
         thread_data[i].player = (player == 1) ? 2 : 1;
@@ -791,6 +825,14 @@ Move get_best_move(Board* board, char player, int max_depth) {
             best_move = moves[i];
         }
     }
+    
+    // Cache the result
+    for (int i = 999; i > 0; i--) {
+        move_cache[i] = move_cache[i-1];
+    }
+    move_cache[0].hash = board->hash;
+    move_cache[0].best_move = best_move;
+    move_cache[0].timestamp = time(NULL);
     
     return best_move;
 }
