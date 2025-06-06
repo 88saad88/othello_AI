@@ -25,13 +25,16 @@ else:
     # Linux/MacOS avec GCC
     extra_compile_args = ['-O3', '-Wall']
 
+# Get Python include directory
+python_include = sys.prefix + '/include/python' + sys.version[:3]
+
 # Extension C pour l'IA optimisée
 othello_ai_module = Extension(
     'othello_ai',
     sources=['src/othello_ai.c'],
-    include_dirs=['src'],
-    extra_compile_args=extra_compile_args,
-    extra_link_args=extra_link_args
+    include_dirs=[python_include],
+    extra_compile_args=['-O3', '-march=native', '-pthread'],
+    extra_link_args=['-pthread']
 )
 
 # Configuration du package

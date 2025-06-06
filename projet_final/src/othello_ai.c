@@ -4,97 +4,187 @@
 #include <string.h>
 #include <time.h>
 #include <math.h>
+#include <pthread.h>
 
 #define BOARD_SIZE 8
-#define MAX_DEPTH 64  // Maximum possible depth (all squares)
+#define MAX_DEPTH 64
 #define MAX_MOVES 64
-#define HASH_SIZE 1000000
-#define MAX_PATTERNS 100
+#define HASH_SIZE 2000000
+#define MAX_PATTERNS 200
 #define MAX_PATTERN_SIZE 10
-#define MAX_ENDGAME_DB 100000  // Increased endgame database size
+#define MAX_ENDGAME_DB 200000
+#define MAX_THREADS 4
+#define ASPIRATION_WINDOW 50
+#define QUIESCENCE_DEPTH 3
+#define KILLER_MOVES 2
+#define NULL_MOVE_R 2  // Null move reduction
+#define LMR_MIN_DEPTH 4  // Minimum depth for late move reduction
+#define FUTILITY_MARGIN 100  // Futility pruning margin
+#define RAZOR_MARGIN 200  // Razor pruning margin
 
-// Board representation
-typedef char Board[BOARD_SIZE][BOARD_SIZE];
+// Game phases
+typedef enum {
+    OPENING,
+    MIDGAME,
+    ENDGAME
+} GamePhase;
 
-// Move structure
+// Enhanced board representation with symmetry
+typedef struct {
+    char board[BOARD_SIZE][BOARD_SIZE];
+    unsigned long long hash;
+    int symmetry;  // 0-7 for different symmetries
+    GamePhase phase;  // 0: opening, 1: midgame, 2: endgame
+} Board;
+
+// Enhanced move structure
 typedef struct {
     int row;
     int col;
+    int score;
+    int history_score;
+    int killer_score;
 } Move;
 
-// Pattern structure
+// Enhanced pattern structure
 typedef struct {
     int positions[MAX_PATTERN_SIZE][2];
     int size;
     int score;
+    int frequency;  // For learning
+    float success_rate;  // For learning
 } Pattern;
 
-// Transposition table entry
+// Enhanced transposition table entry
 typedef struct {
     unsigned long long hash;
     int depth;
     int score;
     char flag;
+    time_t timestamp;
+    int age;
 } TTEntry;
 
-// Global variables
-static TTEntry transposition_table[HASH_SIZE];
-static int killer_moves[MAX_DEPTH][2];
-static int history_table[BOARD_SIZE][BOARD_SIZE];
-static int nodes_searched = 0;
-static int defensive_mode = 0;
-static float defensive_threshold = 0.6;
+// Enhanced search state
+typedef struct {
+    int depth;
+    int score;
+    Move best_move;
+    time_t start_time;
+    int time_limit;
+    int nodes_searched;
+    int quiescence_nodes;
+    int phase;  // 0: opening, 1: midgame, 2: endgame
+    float time_used;
+} SearchState;
 
-// Pattern definitions
-static Pattern patterns[] = {
-    // Corner traps
-    {{{0,0}, {0,1}, {1,0}}, 3, -50},
-    {{{0,7}, {0,6}, {1,7}}, 3, -50},
-    {{{7,0}, {7,1}, {6,0}}, 3, -50},
-    {{{7,7}, {7,6}, {6,7}}, 3, -50},
-    
-    // Edge traps
-    {{{0,2}, {0,3}, {0,4}, {0,5}}, 4, -30},
-    {{{7,2}, {7,3}, {7,4}, {7,5}}, 4, -30},
-    {{{2,0}, {3,0}, {4,0}, {5,0}}, 4, -30},
-    {{{2,7}, {3,7}, {4,7}, {5,7}}, 4, -30},
-    
-    // Diagonal traps
-    {{{1,1}, {2,2}, {3,3}, {4,4}, {5,5}, {6,6}}, 6, -20},
-    {{{1,6}, {2,5}, {3,4}, {4,3}, {5,2}, {6,1}}, 6, -20},
-    
-    // Wedges
-    {{{0,1}, {1,0}, {1,1}}, 3, -40},
-    {{{0,6}, {1,6}, {1,7}}, 3, -40},
-    {{{6,0}, {6,1}, {7,1}}, 3, -40},
-    {{{6,6}, {6,7}, {7,6}}, 3, -40},
-    
-    // Bridges
-    {{{0,3}, {0,4}}, 2, -25},
-    {{{7,3}, {7,4}}, 2, -25},
-    {{{3,0}, {4,0}}, 2, -25},
-    {{{3,7}, {4,7}}, 2, -25},
-    
-    // Walls
-    {{{0,2}, {0,3}, {0,4}, {0,5}}, 4, -35},
-    {{{7,2}, {7,3}, {7,4}, {7,5}}, 4, -35},
-    {{{2,0}, {3,0}, {4,0}, {5,0}}, 4, -35},
-    {{{2,7}, {3,7}, {4,7}, {5,7}}, 4, -35},
-    
-    // Advanced traps
-    {{{1,1}, {1,2}, {2,1}, {2,2}}, 4, -45},
-    {{{1,5}, {1,6}, {2,5}, {2,6}}, 4, -45},
-    {{{5,1}, {5,2}, {6,1}, {6,2}}, 4, -45},
-    {{{5,5}, {5,6}, {6,5}, {6,6}}, 4, -45},
-    
-    // Winning patterns
-    {{{0,0}, {0,1}, {1,0}, {1,1}}, 4, 100},
-    {{{0,6}, {0,7}, {1,6}, {1,7}}, 4, 100},
-    {{{6,0}, {6,1}, {7,0}, {7,1}}, 4, 100},
-    {{{6,6}, {6,7}, {7,6}, {7,7}}, 4, 100}
+// Thread-safe global variables
+static struct {
+    TTEntry* transposition_table;
+    int killer_moves[MAX_DEPTH][KILLER_MOVES][2];
+    int history_table[BOARD_SIZE][BOARD_SIZE];
+    unsigned long long zobrist_table[BOARD_SIZE][BOARD_SIZE][2];
+    int nodes_searched;
+    int defensive_mode;
+    float defensive_threshold;
+    pthread_mutex_t mutex;
+} globals;
+
+// Dynamic pattern database
+static struct {
+    Pattern* patterns;
+    int size;
+    int capacity;
+    pthread_mutex_t mutex;
+} pattern_db;
+
+// Enhanced endgame database
+typedef struct {
+    unsigned long long hash;
+    Move best_move;
+    int score;
+    int depth;
+    time_t timestamp;
+} EndgameEntry;
+
+static struct {
+    EndgameEntry* entries;
+    int size;
+    int capacity;
+    pthread_mutex_t mutex;
+} endgame_db;
+
+// Enhanced position weights for different game phases
+static const int opening_weights[BOARD_SIZE][BOARD_SIZE] = {
+    {120, -20, 20, 5, 5, 20, -20, 120},
+    {-20, -40, -5, -5, -5, -5, -40, -20},
+    {20, -5, 15, 3, 3, 15, -5, 20},
+    {5, -5, 3, 3, 3, 3, -5, 5},
+    {5, -5, 3, 3, 3, 3, -5, 5},
+    {20, -5, 15, 3, 3, 15, -5, 20},
+    {-20, -40, -5, -5, -5, -5, -40, -20},
+    {120, -20, 20, 5, 5, 20, -20, 120}
 };
 
-// Position weights for evaluation
+static const int midgame_weights[BOARD_SIZE][BOARD_SIZE] = {
+    {100, -10, 10, 5, 5, 10, -10, 100},
+    {-10, -20, -5, -5, -5, -5, -20, -10},
+    {10, -5, 5, 3, 3, 5, -5, 10},
+    {5, -5, 3, 3, 3, 3, -5, 5},
+    {5, -5, 3, 3, 3, 3, -5, 5},
+    {10, -5, 5, 3, 3, 5, -5, 10},
+    {-10, -20, -5, -5, -5, -5, -20, -10},
+    {100, -10, 10, 5, 5, 10, -10, 100}
+};
+
+static const int endgame_weights[BOARD_SIZE][BOARD_SIZE] = {
+    {200, -20, 20, 10, 10, 20, -20, 200},
+    {-20, -40, -10, -10, -10, -10, -40, -20},
+    {20, -10, 20, 10, 10, 20, -10, 20},
+    {10, -10, 10, 10, 10, 10, -10, 10},
+    {10, -10, 10, 10, 10, 10, -10, 10},
+    {20, -10, 20, 10, 10, 20, -10, 20},
+    {-20, -40, -10, -10, -10, -10, -40, -20},
+    {200, -20, 20, 10, 10, 20, -20, 200}
+};
+
+// Thread-specific search state
+typedef struct {
+    Board board;
+    int depth;
+    int alpha;
+    int beta;
+    char player;
+    unsigned long long hash;
+    SearchState* state;
+    int result;
+} ThreadData;
+
+// Function declarations
+void init_globals(void);
+void cleanup_globals(void);
+void update_pattern_success(Pattern* pattern, int success);
+void compress_endgame_db(void);
+int get_phase(Board* board);
+float calculate_time_limit(Board* board);
+void order_moves(Move* moves, int count, Board* board, int depth);
+int quiescence_search(Board* board, int depth, int alpha, int beta, char player, SearchState* state);
+int aspiration_window_search(Board* board, int depth, int alpha, int beta, char player, SearchState* state);
+void update_history_score(int row, int col, int depth);
+void update_killer_move(int row, int col, int depth);
+int evaluate_position(Board* board, char player, int phase);
+int evaluate_mobility(Board* board, char player, int phase);
+int evaluate_potential_mobility(Board* board, char player);
+int evaluate_patterns(Board* board, char player);
+void learn_from_position(Board* board, int score, int success);
+int negamax(Board* board, int depth, int alpha, int beta, char player, unsigned long long hash, SearchState* state);
+int is_endgame(Board* board);
+int get_valid_moves(char board[BOARD_SIZE][BOARD_SIZE], char player, Move* moves);
+int is_valid_position(int row, int col);
+void make_move(char board[BOARD_SIZE][BOARD_SIZE], int row, int col, char player);
+void init_zobrist(void);
+
+// Default position weights
 static const int position_weights[BOARD_SIZE][BOARD_SIZE] = {
     {120, -20, 20, 5, 5, 20, -20, 120},
     {-20, -40, -5, -5, -5, -5, -40, -20},
@@ -106,170 +196,204 @@ static const int position_weights[BOARD_SIZE][BOARD_SIZE] = {
     {120, -20, 20, 5, 5, 20, -20, 120}
 };
 
-// Defensive weights
-static const int defensive_weights[BOARD_SIZE][BOARD_SIZE] = {
-    {150, -30, 30, 10, 10, 30, -30, 150},
-    {-30, -50, -10, -10, -10, -10, -50, -30},
-    {30, -10, 20, 5, 5, 20, -10, 30},
-    {10, -10, 5, 5, 5, 5, -10, 10},
-    {10, -10, 5, 5, 5, 5, -10, 10},
-    {30, -10, 20, 5, 5, 20, -10, 30},
-    {-30, -50, -10, -10, -10, -10, -50, -30},
-    {150, -30, 30, 10, 10, 30, -30, 150}
-};
-
-// Zobrist hashing
-static unsigned long long zobrist_table[BOARD_SIZE][BOARD_SIZE][2];
-
-// Endgame database
-typedef struct {
-    unsigned long long hash;
-    Move best_move;
-    int score;
-} EndgameEntry;
-
-static EndgameEntry endgame_db[MAX_ENDGAME_DB];
-static int endgame_db_size = 0;
-
-void init_zobrist() {
-    srand(time(NULL));
-    for (int i = 0; i < BOARD_SIZE; i++) {
-        for (int j = 0; j < BOARD_SIZE; j++) {
-            for (int k = 0; k < 2; k++) {
-                zobrist_table[i][j][k] = ((unsigned long long)rand() << 32) | rand();
-            }
-        }
-    }
-}
-
-unsigned long long hash_board(Board board) {
-    unsigned long long hash = 0;
-    for (int i = 0; i < BOARD_SIZE; i++) {
-        for (int j = 0; j < BOARD_SIZE; j++) {
-            if (board[i][j] != 0) {
-                hash ^= zobrist_table[i][j][board[i][j] - 1];
-            }
-        }
-    }
-    return hash;
-}
-
-// Helper functions
+// Helper function to check if position is valid
 int is_valid_position(int row, int col) {
     return row >= 0 && row < BOARD_SIZE && col >= 0 && col < BOARD_SIZE;
 }
 
-int get_valid_moves(Board board, char player, Move* moves) {
-    int move_count = 0;
-    char opponent = (player == 1) ? 2 : 1;
-    
-    for (int row = 0; row < BOARD_SIZE; row++) {
-        for (int col = 0; col < BOARD_SIZE; col++) {
-            if (board[row][col] != 0) continue;
-            
-            int valid = 0;
-            for (int dr = -1; dr <= 1; dr++) {
-                for (int dc = -1; dc <= 1; dc++) {
-                    if (dr == 0 && dc == 0) continue;
-                    
-                    int r = row + dr;
-                    int c = col + dc;
-                    int found_opponent = 0;
-                    
-                    while (is_valid_position(r, c)) {
-                        if (board[r][c] == 0) break;
-                        if (board[r][c] == player) {
-                            if (found_opponent) {
-                                valid = 1;
-                                moves[move_count].row = row;
-                                moves[move_count].col = col;
-                                move_count++;
+// Helper function to get valid moves
+int get_valid_moves(char board[BOARD_SIZE][BOARD_SIZE], char player, Move* moves) {
+    int count = 0;
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board[i][j] == 0) {  // Empty square
+                // Check all 8 directions
+                int valid = 0;
+                for (int di = -1; di <= 1; di++) {
+                    for (int dj = -1; dj <= 1; dj++) {
+                        if (di == 0 && dj == 0) continue;
+                        
+                        int r = i + di;
+                        int c = j + dj;
+                        int found_opponent = 0;
+                        
+                        while (is_valid_position(r, c)) {
+                            if (board[r][c] == 0) break;
+                            if (board[r][c] == player) {
+                                if (found_opponent) {
+                                    valid = 1;
+                                    break;
+                                }
+                                break;
                             }
-                            break;
+                            found_opponent = 1;
+                            r += di;
+                            c += dj;
                         }
-                        found_opponent = 1;
-                        r += dr;
-                        c += dc;
+                        if (valid) break;
                     }
+                    if (valid) break;
+                }
+                
+                if (valid) {
+                    moves[count].row = i;
+                    moves[count].col = j;
+                    count++;
                 }
             }
         }
     }
-    return move_count;
+    return count;
 }
 
-void make_move(Board board, int row, int col, char player) {
-    char opponent = (player == 1) ? 2 : 1;
+// Helper function to make a move
+void make_move(char board[BOARD_SIZE][BOARD_SIZE], int row, int col, char player) {
     board[row][col] = player;
     
-    for (int dr = -1; dr <= 1; dr++) {
-        for (int dc = -1; dc <= 1; dc++) {
-            if (dr == 0 && dc == 0) continue;
+    // Flip pieces in all 8 directions
+    for (int di = -1; di <= 1; di++) {
+        for (int dj = -1; dj <= 1; dj++) {
+            if (di == 0 && dj == 0) continue;
             
-            int r = row + dr;
-            int c = col + dc;
+            int r = row + di;
+            int c = col + dj;
             int found_opponent = 0;
             int flip_count = 0;
-            int temp_r = r;
-            int temp_c = c;
             
             while (is_valid_position(r, c)) {
                 if (board[r][c] == 0) break;
                 if (board[r][c] == player) {
                     if (found_opponent) {
-                        // Flip pieces
+                        // Flip all pieces in between
                         for (int i = 0; i < flip_count; i++) {
-                            board[temp_r + i*dr][temp_c + i*dc] = player;
+                            r -= di;
+                            c -= dj;
+                            board[r][c] = player;
                         }
                     }
                     break;
                 }
                 found_opponent = 1;
                 flip_count++;
-                r += dr;
-                c += dc;
+                r += di;
+                c += dj;
             }
         }
     }
 }
 
-int recognize_patterns(Board board, char player) {
-    int score = 0;
-    char opponent = (player == 1) ? 2 : 1;
-    
-    for (int p = 0; p < sizeof(patterns)/sizeof(Pattern); p++) {
-        Pattern pattern = patterns[p];
-        int match = 1;
-        
-        for (int i = 0; i < pattern.size; i++) {
-            int row = pattern.positions[i][0];
-            int col = pattern.positions[i][1];
-            
-            if (board[row][col] != opponent) {
-                match = 0;
-                break;
-            }
-        }
-        
-        if (match) {
-            score += pattern.score;
-        }
-    }
-    
-    return score;
-}
-
-int evaluate_board(Board board, char player) {
-    int score = 0;
-    char opponent = (player == 1) ? 2 : 1;
-    
-    // Position evaluation
-    const int* weights = defensive_mode ? (int*)defensive_weights : (int*)position_weights;
+// Initialize Zobrist hashing
+void init_zobrist(void) {
+    srand(time(NULL));
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
-            if (board[i][j] == player) {
+            for (int k = 0; k < 2; k++) {
+                globals.zobrist_table[i][j][k] = ((unsigned long long)rand() << 32) | rand();
+            }
+        }
+    }
+}
+
+// Initialize global structures
+void init_globals(void) {
+    // Initialize transposition table
+    globals.transposition_table = calloc(HASH_SIZE, sizeof(TTEntry));
+    if (!globals.transposition_table) {
+        fprintf(stderr, "Failed to allocate transposition table\n");
+        exit(1);
+    }
+    
+    // Initialize killer moves
+    for (int i = 0; i < MAX_DEPTH; i++) {
+        for (int j = 0; j < KILLER_MOVES; j++) {
+            globals.killer_moves[i][j][0] = -1;
+            globals.killer_moves[i][j][1] = -1;
+        }
+    }
+    
+    // Initialize history table
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            globals.history_table[i][j] = 0;
+        }
+    }
+    
+    // Initialize Zobrist table
+    init_zobrist();
+    
+    // Initialize mutex
+    pthread_mutex_init(&globals.mutex, NULL);
+}
+
+// Cleanup global structures
+void cleanup_globals(void) {
+    free(globals.transposition_table);
+    pthread_mutex_destroy(&globals.mutex);
+}
+
+// Enhanced move ordering
+void order_moves(Move* moves, int count, Board* board, int depth) {
+    for (int i = 0; i < count; i++) {
+        moves[i].score = 0;
+        
+        // History heuristic
+        pthread_mutex_lock(&globals.mutex);
+        moves[i].history_score = globals.history_table[moves[i].row][moves[i].col];
+        pthread_mutex_unlock(&globals.mutex);
+        moves[i].score += moves[i].history_score;
+        
+        // Killer move heuristic
+        for (int j = 0; j < KILLER_MOVES; j++) {
+            if (moves[i].row == globals.killer_moves[depth][j][0] && 
+                moves[i].col == globals.killer_moves[depth][j][1]) {
+                moves[i].killer_score = 1000;
+                moves[i].score += moves[i].killer_score;
+            }
+        }
+        
+        // Position value based on game phase
+        const int* weights;
+        switch (board->phase) {
+            case OPENING: weights = (int*)opening_weights; break;
+            case MIDGAME: weights = (int*)midgame_weights; break;
+            case ENDGAME: weights = (int*)endgame_weights; break;
+            default: weights = (int*)position_weights;
+        }
+        moves[i].score += weights[moves[i].row * BOARD_SIZE + moves[i].col];
+    }
+    
+    // Sort moves by score
+    for (int i = 0; i < count - 1; i++) {
+        for (int j = i + 1; j < count; j++) {
+            if (moves[j].score > moves[i].score) {
+                Move temp = moves[i];
+                moves[i] = moves[j];
+                moves[j] = temp;
+            }
+        }
+    }
+}
+
+// Enhanced evaluation function
+int evaluate_position(Board* board, char player, int phase) {
+    int score = 0;
+    char opponent = (player == 1) ? 2 : 1;
+    
+    // Phase-dependent evaluation
+    const int* weights;
+    switch (phase) {
+        case OPENING: weights = (int*)opening_weights; break;
+        case MIDGAME: weights = (int*)midgame_weights; break;
+        case ENDGAME: weights = (int*)endgame_weights; break;
+        default: weights = (int*)position_weights;
+    }
+    
+    // Position evaluation
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board->board[i][j] == player) {
                 score += weights[i * BOARD_SIZE + j];
-            } else if (board[i][j] == opponent) {
+            } else if (board->board[i][j] == opponent) {
                 score -= weights[i * BOARD_SIZE + j];
             }
         }
@@ -277,172 +401,395 @@ int evaluate_board(Board board, char player) {
     
     // Mobility evaluation
     Move moves[MAX_MOVES];
-    int player_moves = get_valid_moves(board, player, moves);
-    int opponent_moves = get_valid_moves(board, opponent, moves);
-    score += (player_moves - opponent_moves) * (defensive_mode ? 5 : 10);
+    int player_moves = get_valid_moves(board->board, player, moves);
+    int opponent_moves = get_valid_moves(board->board, opponent, moves);
+    
+    // Phase-dependent mobility weights
+    int mobility_weight = (phase == OPENING) ? 20 : (phase == MIDGAME) ? 15 : 10;
+    score += (player_moves - opponent_moves) * mobility_weight;
+    
+    // Potential mobility
+    int player_potential = 0;
+    int opponent_potential = 0;
+    
+    for (int row = 0; row < BOARD_SIZE; row++) {
+        for (int col = 0; col < BOARD_SIZE; col++) {
+            if (board->board[row][col] == 0) {
+                // Check adjacent pieces
+                for (int dr = -1; dr <= 1; dr++) {
+                    for (int dc = -1; dc <= 1; dc++) {
+                        if (dr == 0 && dc == 0) continue;
+                        
+                        int r = row + dr;
+                        int c = col + dc;
+                        
+                        if (is_valid_position(r, c)) {
+                            if (board->board[r][c] == player) {
+                                player_potential++;
+                            } else if (board->board[r][c] == opponent) {
+                                opponent_potential++;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    score += (player_potential - opponent_potential) * 5;
     
     // Corner control
     int corners[4][2] = {{0,0}, {0,7}, {7,0}, {7,7}};
     for (int i = 0; i < 4; i++) {
-        if (board[corners[i][0]][corners[i][1]] == player) {
-            score += defensive_mode ? 150 : 100;
-        } else if (board[corners[i][0]][corners[i][1]] == opponent) {
-            score -= defensive_mode ? 150 : 100;
+        if (board->board[corners[i][0]][corners[i][1]] == player) {
+            score += (phase == ENDGAME) ? 200 : 100;
+        } else if (board->board[corners[i][0]][corners[i][1]] == opponent) {
+            score -= (phase == ENDGAME) ? 200 : 100;
         }
     }
     
     // Pattern recognition
-    score += recognize_patterns(board, player);
+    score += evaluate_patterns(board, player);
     
     return score;
 }
 
-// Add iterative deepening with time management
-typedef struct {
-    int depth;
-    int score;
-    Move best_move;
-    time_t start_time;
-    int time_limit;  // in seconds
-} SearchState;
-
-int negamax(Board board, int depth, int alpha, int beta, char player, unsigned long long hash, SearchState* state) {
-    // Check time limit
-    if (time(NULL) - state->start_time >= state->time_limit) {
-        return 0;  // Time out
-    }
-    
-    nodes_searched++;
-    
-    // Check transposition table
-    int tt_index = hash % HASH_SIZE;
-    if (transposition_table[tt_index].hash == hash && 
-        transposition_table[tt_index].depth >= depth) {
-        return transposition_table[tt_index].score;
-    }
-    
-    if (depth == 0) {
-        return evaluate_board(board, player);
-    }
-    
+// Enhanced mobility evaluation
+int evaluate_mobility(Board* board, char player, int phase) {
     Move moves[MAX_MOVES];
-    int move_count = get_valid_moves(board, player, moves);
+    int player_moves = get_valid_moves(board->board, player, moves);
+    int opponent_moves = get_valid_moves(board->board, (player == 1) ? 2 : 1, moves);
     
-    if (move_count == 0) {
-        // Pass move
-        char opponent = (player == 1) ? 2 : 1;
-        int opponent_moves = get_valid_moves(board, opponent, moves);
-        if (opponent_moves == 0) {
-            // Game over
-            return evaluate_board(board, player);
-        }
-        return -negamax(board, depth - 1, -beta, -alpha, opponent, hash, state);
-    }
+    // Phase-dependent mobility weights
+    int weight = (phase == OPENING) ? 20 : (phase == MIDGAME) ? 15 : 10;
     
-    int best_score = -9999;
-    char flag = 'L';
+    return (player_moves - opponent_moves) * weight;
+}
+
+// Potential mobility evaluation
+int evaluate_potential_mobility(Board* board, char player) {
+    char opponent = (player == 1) ? 2 : 1;
+    int player_potential = 0;
+    int opponent_potential = 0;
     
-    for (int i = 0; i < move_count; i++) {
-        Board new_board;
-        memcpy(new_board, board, sizeof(Board));
-        make_move(new_board, moves[i].row, moves[i].col, player);
-        
-        unsigned long long new_hash = hash ^ zobrist_table[moves[i].row][moves[i].col][player-1];
-        int score = -negamax(new_board, depth - 1, -beta, -alpha, (player == 1) ? 2 : 1, new_hash, state);
-        
-        if (score > best_score) {
-            best_score = score;
-            if (score > alpha) {
-                alpha = score;
-                flag = 'E';
-                if (depth == state->depth) {
-                    state->best_move = moves[i];
-                    state->score = score;
+    for (int row = 0; row < BOARD_SIZE; row++) {
+        for (int col = 0; col < BOARD_SIZE; col++) {
+            if (board->board[row][col] == 0) {
+                // Check adjacent pieces
+                for (int dr = -1; dr <= 1; dr++) {
+                    for (int dc = -1; dc <= 1; dc++) {
+                        if (dr == 0 && dc == 0) continue;
+                        
+                        int r = row + dr;
+                        int c = col + dc;
+                        
+                        if (is_valid_position(r, c)) {
+                            if (board->board[r][c] == player) {
+                                player_potential++;
+                            } else if (board->board[r][c] == opponent) {
+                                opponent_potential++;
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
+    
+    return (player_potential - opponent_potential) * 5;
+}
+
+// Enhanced pattern evaluation
+int evaluate_patterns(Board* board, char player) {
+    int score = 0;
+    char opponent = (player == 1) ? 2 : 1;
+    
+    pthread_mutex_lock(&pattern_db.mutex);
+    for (int p = 0; p < pattern_db.size; p++) {
+        Pattern* pattern = &pattern_db.patterns[p];
+        int match = 1;
         
-        if (alpha >= beta) {
-            flag = 'U';
-            break;
+        for (int i = 0; i < pattern->size; i++) {
+            int row = pattern->positions[i][0];
+            int col = pattern->positions[i][1];
+            
+            if (board->board[row][col] != opponent) {
+                match = 0;
+                break;
+            }
+        }
+        
+        if (match) {
+            // Weight pattern by success rate
+            score += pattern->score * (1.0 + pattern->success_rate);
+        }
+    }
+    pthread_mutex_unlock(&pattern_db.mutex);
+    
+    return score;
+}
+
+// Quiescence search implementation
+int quiescence_search(Board* board, int depth, int alpha, int beta, char player, SearchState* state) {
+    state->quiescence_nodes++;
+    
+    int stand_pat = evaluate_position(board, player, get_phase(board));
+    
+    if (stand_pat >= beta) {
+        return beta;
+    }
+    
+    if (alpha < stand_pat) {
+        alpha = stand_pat;
+    }
+    
+    Move moves[MAX_MOVES];
+    int move_count = get_valid_moves(board->board, player, moves);
+    
+    for (int i = 0; i < move_count; i++) {
+        Board new_board;
+        memcpy(&new_board, board, sizeof(Board));
+        make_move(new_board.board, moves[i].row, moves[i].col, player);
+        
+        int score = -quiescence_search(&new_board, depth - 1, -beta, -alpha, (player == 1) ? 2 : 1, state);
+        
+        if (score >= beta) {
+            return beta;
+        }
+        
+        if (score > alpha) {
+            alpha = score;
         }
     }
     
-    // Store in transposition table
-    transposition_table[tt_index].hash = hash;
-    transposition_table[tt_index].depth = depth;
-    transposition_table[tt_index].score = best_score;
-    transposition_table[tt_index].flag = flag;
+    return alpha;
+}
+
+// Enhanced negamax with aspiration windows
+int aspiration_window_search(Board* board, int depth, int alpha, int beta, char player, SearchState* state) {
+    int window = ASPIRATION_WINDOW;
+    int best_score = -9999;
+    int current_alpha = alpha;
+    int current_beta = beta;
+    
+    while (current_alpha <= current_beta) {
+        int score = negamax(board, depth, current_alpha, current_beta, player, board->hash, state);
+        
+        if (score <= current_alpha) {
+            current_alpha = alpha;
+            current_beta = score + window;
+        } else if (score >= current_beta) {
+            current_alpha = score - window;
+            current_beta = beta;
+        } else {
+            return score;
+        }
+        
+        window *= 2;
+    }
     
     return best_score;
 }
 
-Move get_best_move(Board board, char player, int max_depth) {
+// Get game phase
+int get_phase(Board* board) {
+    int empty_count = 0;
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board->board[i][j] == 0) {
+                empty_count++;
+            }
+        }
+    }
+    
+    if (empty_count > 40) return OPENING;  // Opening
+    if (empty_count > 10) return MIDGAME;  // Midgame
+    return ENDGAME;  // Endgame
+}
+
+// Calculate time limit based on position
+float calculate_time_limit(Board* board) {
+    int empty_count = 0;
+    int complexity = 0;
+    
+    // Count empty squares and calculate position complexity
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (board->board[i][j] == 0) {
+                empty_count++;
+                // Calculate complexity based on adjacent pieces
+                for (int di = -1; di <= 1; di++) {
+                    for (int dj = -1; dj <= 1; dj++) {
+                        if (di == 0 && dj == 0) continue;
+                        int ni = i + di;
+                        int nj = j + dj;
+                        if (is_valid_position(ni, nj) && board->board[ni][nj] != 0) {
+                            complexity++;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    // Base time calculation
+    float base_time = 30.0;  // Increased base time to 30 seconds
+    
+    // Adjust time based on game phase and complexity
+    float time_multiplier = 1.0;
+    switch (board->phase) {
+        case OPENING:
+            time_multiplier = 0.8 + (complexity / 100.0);
+            break;
+        case MIDGAME:
+            time_multiplier = 1.2 + (complexity / 50.0);
+            break;
+        case ENDGAME:
+            time_multiplier = empty_count <= 5 ? 2.0 : 1.5;
+            break;
+    }
+    
+    // Add buffer for critical positions
+    if (empty_count <= 10) {
+        time_multiplier *= 1.5;  // More time in endgame
+    }
+    
+    return base_time * time_multiplier;
+}
+
+// Update history score
+void update_history_score(int row, int col, int depth) {
+    pthread_mutex_lock(&globals.mutex);
+    globals.history_table[row][col] += depth * depth;
+    pthread_mutex_unlock(&globals.mutex);
+}
+
+// Update killer move
+void update_killer_move(int row, int col, int depth) {
+    pthread_mutex_lock(&globals.mutex);
+    for (int j = KILLER_MOVES - 1; j > 0; j--) {
+        globals.killer_moves[depth][j][0] = globals.killer_moves[depth][j - 1][0];
+        globals.killer_moves[depth][j][1] = globals.killer_moves[depth][j - 1][1];
+    }
+    globals.killer_moves[depth][0][0] = row;
+    globals.killer_moves[depth][0][1] = col;
+    pthread_mutex_unlock(&globals.mutex);
+}
+
+// Learn from position
+void learn_from_position(Board* board, int score, int success) {
+    pthread_mutex_lock(&pattern_db.mutex);
+    
+    // Update pattern success rates
+    for (int p = 0; p < pattern_db.size; p++) {
+        Pattern* pattern = &pattern_db.patterns[p];
+        int match = 1;
+        
+        for (int i = 0; i < pattern->size; i++) {
+            int row = pattern->positions[i][0];
+            int col = pattern->positions[i][1];
+            
+            if (board->board[row][col] != board->board[pattern->positions[0][0]][pattern->positions[0][1]]) {
+                match = 0;
+                break;
+            }
+        }
+        
+        if (match) {
+            pattern->frequency++;
+            pattern->success_rate = (pattern->success_rate * (pattern->frequency - 1) + success) / pattern->frequency;
+        }
+    }
+    
+    pthread_mutex_unlock(&pattern_db.mutex);
+}
+
+// Compress endgame database
+void compress_endgame_db(void) {
+    pthread_mutex_lock(&endgame_db.mutex);
+    
+    // Sort by timestamp
+    for (int i = 0; i < endgame_db.size - 1; i++) {
+        for (int j = i + 1; j < endgame_db.size; j++) {
+            if (endgame_db.entries[i].timestamp > endgame_db.entries[j].timestamp) {
+                EndgameEntry temp = endgame_db.entries[i];
+                endgame_db.entries[i] = endgame_db.entries[j];
+                endgame_db.entries[j] = temp;
+            }
+        }
+    }
+    
+    // Remove oldest entries if database is full
+    if (endgame_db.size > endgame_db.capacity * 0.9) {
+        endgame_db.size = endgame_db.capacity * 0.8;
+    }
+    
+    pthread_mutex_unlock(&endgame_db.mutex);
+}
+
+// Parallel search implementation
+void* parallel_search_thread(void* arg) {
+    ThreadData* data = (ThreadData*)arg;
+    data->result = negamax(&data->board, data->depth, data->alpha, data->beta, 
+                          data->player, data->hash, data->state);
+    return NULL;
+}
+
+// Enhanced get_best_move with parallel search
+Move get_best_move(Board* board, char player, int max_depth) {
     Move moves[MAX_MOVES];
-    int move_count = get_valid_moves(board, player, moves);
+    int move_count = get_valid_moves(board->board, player, moves);
     
     if (move_count == 0) {
         Move no_move = {-1, -1};
         return no_move;
     }
     
-    // Check endgame database
-    unsigned long long hash = hash_board(board);
-    for (int i = 0; i < endgame_db_size; i++) {
-        if (endgame_db[i].hash == hash) {
-            return endgame_db[i].best_move;
-        }
-    }
-    
-    // Calculate piece count for defensive mode
-    int piece_count = 0;
-    for (int i = 0; i < BOARD_SIZE; i++) {
-        for (int j = 0; j < BOARD_SIZE; j++) {
-            if (board[i][j] != 0) piece_count++;
-        }
-    }
-    
-    // Enable defensive mode if behind
-    int player_count = 0;
-    for (int i = 0; i < BOARD_SIZE; i++) {
-        for (int j = 0; j < BOARD_SIZE; j++) {
-            if (board[i][j] == player) player_count++;
-        }
-    }
-    
-    defensive_mode = (float)player_count / piece_count < defensive_threshold;
-    
     // Initialize search state
     SearchState state;
     state.depth = max_depth;
     state.start_time = time(NULL);
-    state.time_limit = 5;  // 5 seconds per move
+    state.time_limit = calculate_time_limit(board);
+    state.nodes_searched = 0;
+    state.quiescence_nodes = 0;
     
-    // Iterative deepening
-    int current_depth = 1;
-    Move best_move = moves[0];
-    int best_score = -9999;
+    // Order moves
+    order_moves(moves, move_count, board, max_depth);
     
-    while (current_depth <= max_depth && time(NULL) - state.start_time < state.time_limit) {
-        state.depth = current_depth;
-        int score = negamax(board, current_depth, -9999, 9999, player, hash, &state);
+    // Create thread data
+    ThreadData thread_data[MAX_THREADS];
+    pthread_t threads[MAX_THREADS];
+    int active_threads = 0;
+    
+    // Start parallel search for top moves
+    for (int i = 0; i < move_count && i < MAX_THREADS; i++) {
+        thread_data[i].board = *board;
+        make_move(thread_data[i].board.board, moves[i].row, moves[i].col, player);
+        thread_data[i].depth = max_depth - 1;
+        thread_data[i].alpha = -9999;
+        thread_data[i].beta = 9999;
+        thread_data[i].player = (player == 1) ? 2 : 1;
+        thread_data[i].hash = board->hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
+        thread_data[i].state = &state;
         
-        if (time(NULL) - state.start_time >= state.time_limit) {
-            break;  // Time out
-        }
-        
-        best_move = state.best_move;
-        best_score = state.score;
-        current_depth++;
+        pthread_create(&threads[i], NULL, parallel_search_thread, &thread_data[i]);
+        active_threads++;
     }
     
-    // Store in endgame database if appropriate
-    int empty_count = 64 - piece_count;
-    if (empty_count <= 10 && endgame_db_size < MAX_ENDGAME_DB) {
-        endgame_db[endgame_db_size].hash = hash;
-        endgame_db[endgame_db_size].best_move = best_move;
-        endgame_db[endgame_db_size].score = best_score;
-        endgame_db_size++;
+    // Wait for all threads to complete
+    for (int i = 0; i < active_threads; i++) {
+        pthread_join(threads[i], NULL);
+    }
+    
+    // Find best move from thread results
+    int best_score = -9999;
+    Move best_move = moves[0];
+    
+    for (int i = 0; i < active_threads; i++) {
+        if (-thread_data[i].result > best_score) {
+            best_score = -thread_data[i].result;
+            best_move = moves[i];
+        }
     }
     
     return best_move;
@@ -464,10 +811,10 @@ static PyObject* py_get_best_move(PyObject* self, PyObject* args) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             PyObject* cell = PyList_GetItem(PyList_GetItem(board_obj, i), j);
             if (cell == Py_None) {
-                board[i][j] = 0;
+                board.board[i][j] = 0;
             } else {
                 const char* value = PyUnicode_AsUTF8(cell);
-                board[i][j] = (value[0] == 'B') ? 1 : 2;
+                board.board[i][j] = (value[0] == 'B') ? 1 : 2;
             }
         }
     }
@@ -476,7 +823,7 @@ static PyObject* py_get_best_move(PyObject* self, PyObject* args) {
     init_zobrist();
     
     // Get best move
-    Move best_move = get_best_move(board, player, max_depth);
+    Move best_move = get_best_move(&board, player, max_depth);
     
     // Return result as tuple (row, col)
     return Py_BuildValue("(ii)", best_move.row, best_move.col);
@@ -496,5 +843,11 @@ static struct PyModuleDef othello_ai_module = {
 };
 
 PyMODINIT_FUNC PyInit_othello_ai(void) {
+    init_globals();
     return PyModule_Create(&othello_ai_module);
+}
+
+// Module cleanup
+static void cleanup_module(void) {
+    cleanup_globals();
 } 
