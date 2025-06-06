@@ -1084,38 +1084,10 @@ void update_pattern_success(Pattern* pattern, int success) {
     pattern->last_used = time(NULL);
 }
 
-// Aspiration window search implementation
+// 🔥 RASPBERRY PI SIMPLE - Aspiration window = simple negamax
 int aspiration_window_search(Board* board, int depth, int alpha, int beta, char player, SearchState* state) {
-    int window = ASPIRATION_WINDOW;
-    int best_score = -9999;
-    int current_alpha = alpha;
-    int current_beta = beta;
-    
-    while (current_alpha <= current_beta) {
-        int score = negamax(board, depth, current_alpha, current_beta, player, board->hash, state);
-        
-        if (score <= current_alpha) {
-            // Fail low - expand window downward
-            current_alpha = alpha;
-            current_beta = score + window;
-        } else if (score >= current_beta) {
-            // Fail high - expand window upward
-            current_alpha = score - window;
-            current_beta = beta;
-        } else {
-            // Score within window
-            return score;
-        }
-        
-        window *= 2;  // Exponentially expand window
-        
-        // Prevent infinite loop
-        if (window > 10000) {
-            return negamax(board, depth, alpha, beta, player, board->hash, state);
-        }
-    }
-    
-    return best_score;
+    // Direct negamax call - pas de window complexe pour éviter crashes
+    return negamax(board, depth, alpha, beta, player, board->hash, state);
 }
 
 // Compress endgame database
@@ -1150,19 +1122,19 @@ int get_search_depth(Board* board, int max_depth) {
         }
     }
     
-    // 🔥 RASPBERRY PI VERSION AGRESSIVE MAIS STABLE :
+    // 🔥 RASPBERRY PI STABLE - PAS DE CRASH :
     if (empty_count <= 4) {
-        max_depth = 20;                        // 🔥 Endgame (réduit pour RPi)
+        max_depth = 16;                        // 🔥 Endgame stable RPi
     } else if (empty_count <= 8) {
-        max_depth = 16;                        // 🔥 Late game (réduit pour RPi)
+        max_depth = 14;                        // 🔥 Late game stable RPi
     } else if (empty_count <= 12) {
-        max_depth = 14;                        // 🔥 Midgame (réduit pour RPi)
+        max_depth = 12;                        // 🔥 Midgame stable RPi
     } else if (empty_count <= 20) {
-        max_depth = 12;                        // 🔥 Early midgame (réduit pour RPi)
+        max_depth = 10;                        // 🔥 Early midgame stable RPi
     } else if (empty_count <= 30) {
-        max_depth = 10;                        // 🔥 Opening (réduit pour RPi)
+        max_depth = 8;                         // 🔥 Opening stable RPi
     } else {
-        max_depth = 8;                         // 🔥 Très early (réduit pour RPi)
+        max_depth = 6;                         // 🔥 Très early stable RPi
     }
     
     return max_depth;
@@ -1197,13 +1169,11 @@ Move get_best_move(Board* board, char player, int max_depth) {
     // Order moves
     order_moves(moves, move_count, board, max_depth);
     
-    // 🔥 VERSION SIMPLIFIÉE SANS THREADING - Plus fiable sur RPi
+    // 🔥 RASPBERRY PI ULTRA SIMPLE - ZERO PRINTF ZERO CRASH
     int best_score = -9999;
     Move best_move = moves[0];
     
-    printf("🔥 Recherche séquentielle avec profondeur %d\n", state.depth);
-    
-    // Recherche séquentielle avec aspiration window
+    // Recherche séquentielle SIMPLE - pas d'aspiration window pour éviter crashes
     for (int i = 0; i < move_count; i++) {
         Board temp_board = *board;
         make_move(temp_board.board, moves[i].row, moves[i].col, player);
@@ -1211,22 +1181,15 @@ Move get_best_move(Board* board, char player, int max_depth) {
         // Calcul du hash pour la nouvelle position
         unsigned long long new_hash = board->hash ^ globals.zobrist_table[moves[i].row][moves[i].col][player-1];
         
-        // Recherche avec fenêtre d'aspiration
-        int score = -aspiration_window_search(&temp_board, state.depth - 1, -9999, 9999, 
-                                             (player == 1) ? 2 : 1, &state);
-        
-        printf("🔥 Coup %c%d: score %d\n", 'A' + moves[i].col, moves[i].row + 1, score);
+        // Recherche SIMPLE negamax direct
+        int score = -negamax(&temp_board, state.depth - 1, -9999, 9999, 
+                            (player == 1) ? 2 : 1, new_hash, &state);
         
         if (score > best_score) {
             best_score = score;
             best_move = moves[i];
-            printf("⭐ Nouveau meilleur coup: %c%d (score %d)\n", 
-                   'A' + best_move.col, best_move.row + 1, best_score);
         }
     }
-    
-    printf("🏆 Coup final sélectionné: %c%d (score %d)\n", 
-           'A' + best_move.col, best_move.row + 1, best_score);
     
     // Cache the result
     for (int i = 999; i > 0; i--) {

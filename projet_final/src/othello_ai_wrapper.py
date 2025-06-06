@@ -32,19 +32,19 @@ class HardAIWrapper:
             # Calculate empty squares for depth determination
             empty_count = sum(1 for row in board.board for cell in row if cell is None)
             
-            # 🔥 RASPBERRY PI AGRESSIVE MAIS STABLE 🔥
+            # 🔥 RASPBERRY PI STABLE - PAS DE CRASH 🔥
             if empty_count <= 4:
-                max_depth = 20                        # 🔥 Endgame (réduit de 25 pour RPi)
+                max_depth = 16                        # 🔥 Endgame stable RPi
             elif empty_count <= 8:
-                max_depth = 16                        # 🔥 Late game (réduit de 20 pour RPi)
+                max_depth = 14                        # 🔥 Late game stable RPi
             elif empty_count <= 12:
-                max_depth = 14                        # 🔥 Midgame (réduit de 18 pour RPi)
+                max_depth = 12                        # 🔥 Midgame stable RPi
             elif empty_count <= 20:
-                max_depth = 12                        # 🔥 Early midgame (réduit de 16 pour RPi)
+                max_depth = 10                        # 🔥 Early midgame stable RPi
             elif empty_count <= 30:
-                max_depth = 10                        # 🔥 Opening (réduit de 14 pour RPi)
+                max_depth = 8                         # 🔥 Opening stable RPi
             else:
-                max_depth = 8                         # 🔥 Très early (réduit de 12 pour RPi)
+                max_depth = 6                         # 🔥 Très early stable RPi
             
             print(f"🔥 IA C Hard AGRESSIVE: Profondeur {max_depth} pour {empty_count} cases vides")
             
