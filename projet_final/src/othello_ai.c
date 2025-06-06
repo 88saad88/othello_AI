@@ -184,17 +184,7 @@ static struct {
     time_t timestamp;
 } move_cache[1000];
 
-// Thread-specific search state
-typedef struct {
-    Board board;
-    int depth;
-    int alpha;
-    int beta;
-    char player;
-    unsigned long long hash;
-    SearchState* state;
-    int result;
-} ThreadData;
+// 🔥 PLUS DE THREADDATA - RASPBERRY PI ZERO THREADING
 
 // Function declarations
 void init_globals(void);
@@ -1149,18 +1139,7 @@ void compress_endgame_db(void) {
     }
 }
 
-// Parallel search implementation  
-void* parallel_search_thread(void* arg) {
-    ThreadData* data = (ThreadData*)arg;
-    if (!data) {
-        fprintf(stderr, "Invalid thread data\n");
-        return NULL;
-    }
-    
-    data->result = negamax(&data->board, data->depth, data->alpha, data->beta, 
-                          data->player, data->hash, data->state);
-    return NULL;
-}
+// 🔥 PLUS DE PARALLEL SEARCH - RASPBERRY PI SÉQUENTIEL
 
 // Add function to get adjusted search depth
 int get_search_depth(Board* board, int max_depth) {
@@ -1171,19 +1150,19 @@ int get_search_depth(Board* board, int max_depth) {
         }
     }
     
-    // Version maximale pour montrer la puissance :
+    // 🔥 RASPBERRY PI VERSION AGRESSIVE MAIS STABLE :
     if (empty_count <= 4) {
-        max_depth = 25;                        // 🔥 Endgame brutal
+        max_depth = 20;                        // 🔥 Endgame (réduit pour RPi)
     } else if (empty_count <= 8) {
-        max_depth = 20;                        // 🔥 Late game intense  
+        max_depth = 16;                        // 🔥 Late game (réduit pour RPi)
     } else if (empty_count <= 12) {
-        max_depth = 18;                        // 🔥 Midgame fort
+        max_depth = 14;                        // 🔥 Midgame (réduit pour RPi)
     } else if (empty_count <= 20) {
-        max_depth = 16;                        // 🔥 Early midgame solide
+        max_depth = 12;                        // 🔥 Early midgame (réduit pour RPi)
     } else if (empty_count <= 30) {
-        max_depth = 14;                        // 🔥 Opening intelligent
+        max_depth = 10;                        // 🔥 Opening (réduit pour RPi)
     } else {
-        max_depth = 12;                        // 🔥 Très early raisonnable
+        max_depth = 8;                         // 🔥 Très early (réduit pour RPi)
     }
     
     return max_depth;

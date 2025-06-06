@@ -32,55 +32,40 @@ class HardAIWrapper:
             # Calculate empty squares for depth determination
             empty_count = sum(1 for row in board.board for cell in row if cell is None)
             
-            # 🔥 VERSION AGRESSIVE - PROFONDEUR MAXIMALE 🔥
+            # 🔥 RASPBERRY PI AGRESSIVE MAIS STABLE 🔥
             if empty_count <= 4:
-                max_depth = 25                        # 🔥 Endgame brutal - résolution complète
+                max_depth = 20                        # 🔥 Endgame (réduit de 25 pour RPi)
             elif empty_count <= 8:
-                max_depth = 20                        # 🔥 Late game intense
+                max_depth = 16                        # 🔥 Late game (réduit de 20 pour RPi)
             elif empty_count <= 12:
-                max_depth = 18                        # 🔥 Midgame fort
+                max_depth = 14                        # 🔥 Midgame (réduit de 18 pour RPi)
             elif empty_count <= 20:
-                max_depth = 16                        # 🔥 Early midgame solide
+                max_depth = 12                        # 🔥 Early midgame (réduit de 16 pour RPi)
             elif empty_count <= 30:
-                max_depth = 14                        # 🔥 Opening intelligent
+                max_depth = 10                        # 🔥 Opening (réduit de 14 pour RPi)
             else:
-                max_depth = 12                        # 🔥 Très early raisonnable
+                max_depth = 8                         # 🔥 Très early (réduit de 12 pour RPi)
             
             print(f"🔥 IA C Hard AGRESSIVE: Profondeur {max_depth} pour {empty_count} cases vides")
             
-            # Get move from C implementation with timeout protection
-            import signal
+            # 🔥 RASPBERRY PI - ZERO THREADING, ZERO SIGNAL 🔥
             import time
             
-            def timeout_handler(signum, frame):
-                raise TimeoutError(f"IA timeout après {timeout_seconds}s")
-            
-            # Timeout dynamique basé sur la profondeur
-            timeout_seconds = max(8, max_depth * 0.8)  # 0.8s par niveau + minimum 8s
-            
             try:
-                signal.signal(signal.SIGALRM, timeout_handler)
-                signal.alarm(int(timeout_seconds))
-                
                 start_time = time.time()
+                print(f"🔥 IA C Raspberry Pi - Profondeur {max_depth}")
+                
+                # Direct call - no timeout, no threading, no signal
                 row, col = othello_ai.get_best_move(board_array, player_num, max_depth)
                 elapsed = time.time() - start_time
                 
-                print(f"⚡ Calcul terminé en {elapsed:.2f}s (timeout: {timeout_seconds}s)")
+                print(f"⚡ IA C terminée en {elapsed:.2f}s")
                 
-            except TimeoutError as e:
-                print(f"⏰ Timeout IA C: {str(e)} - Utilisation profondeur réduite")
-                # Fallback avec profondeur réduite
-                reduced_depth = max(6, max_depth // 2)
-                print(f"🔄 Retry avec profondeur {reduced_depth}")
-                row, col = othello_ai.get_best_move(board_array, player_num, reduced_depth)
             except Exception as e:
                 print(f"⚠️ Error in C AI: {str(e)}")
                 print(traceback.format_exc())
                 self.last_error = str(e)
                 return None
-            finally:
-                signal.alarm(0)  # Cancel timeout
             
             if row == -1 or col == -1:  # No valid moves
                 return None
