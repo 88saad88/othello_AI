@@ -124,22 +124,32 @@ def get_ai_suggestion():
     """Get AI move suggestion WITHOUT applying it to the board"""
     data = request.get_json()
     difficulty = data.get('difficulty', 'hard')  # easy, medium, hard
+    board_state = data.get('board_state')  # Board state from client
+    current_player = data.get('current_player', 'black')  # Who should play
     
-    # 🔥 CRITICAL FIX: Always use the network game state, not client state
-    # This ensures AI calculations are based on the server's authoritative state
-    network_game = game_instances.get('network_game')
-    if not network_game:
-        print("⚠️ Network game not found, creating new one for AI suggestion")
-        network_game = GameManager()
-        game_instances['network_game'] = network_game
-    
-    # Use the authoritative network game state
-    game_for_ai = network_game
-    
-    # 🎯 USE SERVER'S CURRENT PLAYER, NOT CLIENT'S
-    server_current_player = game_for_ai.board.current_player
-    player_enum = server_current_player
-    current_player_str = 'black' if server_current_player == Player.BLACK else 'white'
+    # Create a temporary game instance with the provided state
+    if board_state:
+        temp_game = GameManager()
+        temp_game.board = OthelloBoard()
+        
+        # Convert board state
+        for r in range(8):
+            for c in range(8):
+                if board_state[r][c] == 'black':
+                    temp_game.board.board[r][c] = Player.BLACK
+                elif board_state[r][c] == 'white':
+                    temp_game.board.board[r][c] = Player.WHITE
+                else:
+                    temp_game.board.board[r][c] = None
+        
+        # Set current player
+        temp_game.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
+        
+        # Use temp game for AI calculation
+        game_for_ai = temp_game
+    else:
+        # Use current game state
+        game_for_ai = get_game_instance()
     
     # Get AI suggestion without modifying the board
     if difficulty == 'easy':
@@ -151,20 +161,21 @@ def get_ai_suggestion():
     else:
         return jsonify({'success': False, 'message': 'Invalid difficulty'})
     
-    # Log current network game state for debugging
-    print(f"🚀 IA C calculation - Server current player: {current_player_str} ({server_current_player})")
+    player_enum = Player.BLACK if current_player == 'black' else Player.WHITE
+    
+    print(f"🚀 IA C calculation - Player requested: {current_player}")
     
     move = ai_player.get_move(game_for_ai.board, player_enum)
     
     if move:
-        print(f"✅ IA C suggests: {move.to_notation()} for {current_player_str}")
+        print(f"✅ IA C suggests: {move.to_notation()} for {current_player}")
         return jsonify({
             'success': True,
             'move': move.to_notation(),
             'move_coords': {'row': move.row, 'col': move.col}
         })
     else:
-        print(f"❌ IA C found no valid moves for {current_player_str}")
+        print(f"❌ IA C found no valid moves for {current_player}")
         return jsonify({
             'success': False,
             'message': 'No valid AI move available'

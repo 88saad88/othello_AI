@@ -1652,14 +1652,16 @@ class OthelloGame {
         try {
             console.log(`🚀 IA vs IA: Calcul du coup avec l'IA C pour ${this.currentPlayer}`);
             
-            // Appeler l'endpoint Flask pour obtenir une suggestion (basée sur l'état serveur autoritaire)
+            // Appeler l'endpoint Flask pour obtenir une suggestion de son serveur local
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    difficulty: 'hard'  // Le serveur utilisera son propre current_player
+                    difficulty: 'hard',
+                    board_state: this.board,
+                    current_player: this.currentPlayer
                 })
             });
             
@@ -1854,14 +1856,16 @@ class OthelloGame {
             // 🚀 CORRECTION : Utiliser l'IA C au lieu de getRandomMove()
             console.log('[makeNetworkAIMove] Using C AI for network move calculation');
             
-            // Appeler l'endpoint Flask pour obtenir une suggestion (basée sur l'état serveur autoritaire)
+            // Appeler l'endpoint Flask pour obtenir une suggestion de son serveur local
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    difficulty: 'hard'  // Le serveur utilisera son propre current_player
+                    difficulty: 'hard',
+                    board_state: this.board,
+                    current_player: this.currentPlayer
                 })
             });
             
