@@ -124,7 +124,6 @@ def get_ai_suggestion():
     """Get AI move suggestion WITHOUT applying it to the board"""
     data = request.get_json()
     difficulty = data.get('difficulty', 'hard')  # easy, medium, hard
-    current_player = data.get('current_player', 'black')  # 'black' or 'white'
     
     # 🔥 CRITICAL FIX: Always use the network game state, not client state
     # This ensures AI calculations are based on the server's authoritative state
@@ -137,6 +136,11 @@ def get_ai_suggestion():
     # Use the authoritative network game state
     game_for_ai = network_game
     
+    # 🎯 USE SERVER'S CURRENT PLAYER, NOT CLIENT'S
+    server_current_player = game_for_ai.board.current_player
+    player_enum = server_current_player
+    current_player_str = 'black' if server_current_player == Player.BLACK else 'white'
+    
     # Get AI suggestion without modifying the board
     if difficulty == 'easy':
         ai_player = EasyAI()
@@ -147,22 +151,20 @@ def get_ai_suggestion():
     else:
         return jsonify({'success': False, 'message': 'Invalid difficulty'})
     
-    player_enum = Player.BLACK if current_player == 'black' else Player.WHITE
-    
     # Log current network game state for debugging
-    print(f"🚀 IA C calculation - Player: {current_player}, Network game turn: {game_for_ai.board.current_player}")
+    print(f"🚀 IA C calculation - Server current player: {current_player_str} ({server_current_player})")
     
     move = ai_player.get_move(game_for_ai.board, player_enum)
     
     if move:
-        print(f"✅ IA C suggests: {move.to_notation()} for {current_player}")
+        print(f"✅ IA C suggests: {move.to_notation()} for {current_player_str}")
         return jsonify({
             'success': True,
             'move': move.to_notation(),
             'move_coords': {'row': move.row, 'col': move.col}
         })
     else:
-        print(f"❌ IA C found no valid moves for {current_player}")
+        print(f"❌ IA C found no valid moves for {current_player_str}")
         return jsonify({
             'success': False,
             'message': 'No valid AI move available'

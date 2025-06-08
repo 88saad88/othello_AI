@@ -1659,8 +1659,7 @@ class OthelloGame {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    difficulty: 'hard',  // Utiliser l'IA C hard
-                    current_player: this.currentPlayer
+                    difficulty: 'hard'  // Le serveur utilisera son propre current_player
                 })
             });
             
@@ -1862,8 +1861,7 @@ class OthelloGame {
                     'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
-                    difficulty: 'hard',  // Utiliser l'IA C hard
-                    current_player: this.currentPlayer
+                    difficulty: 'hard'  // Le serveur utilisera son propre current_player
                 })
             });
             
