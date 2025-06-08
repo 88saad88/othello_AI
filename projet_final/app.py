@@ -403,9 +403,13 @@ def handle_client_connection(client_socket, addr):
     # Add client to connections list
     client_connections.append(client_socket)
     
-    # Assign role based on connection order and update players dict
-    client_index = len(client_connections) - 1
-    role = "P1" if client_index == 0 else "P2"
+    # Assign role based on IP address to fix WebSocket bridge role conflict
+    # Bridge connections (127.0.0.1) should get P1 (representing the server)
+    # Direct connections (external IPs) should get P2 (representing the client)
+    if addr[0] == '127.0.0.1':
+        role = "P1"  # Bridge connection represents the server (Black)
+    else:
+        role = "P2"  # Direct connection is the actual client (White)
     
     # Store the mapping between socket and role
     network_game_state['players'][client_socket] = role
