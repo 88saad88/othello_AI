@@ -1766,12 +1766,31 @@ class OthelloGame {
             // As P2 (client), ALWAYS send init game message to start the game
             console.log("🔥 [DEBUG P2] Connected as P2 (White) - Will send init game after delay");
             console.log("🔥 [DEBUG P2] Current game mode:", this.gameMode);
+            console.log("🔥 [DEBUG P2] NetworkManager state:", {
+                isConnected: this.networkManager?.isConnected,
+                hasWsSocket: !!this.networkManager?.wsSocket,
+                role: this.networkManager?.role
+            });
             setTimeout(() => {
-                console.log("🔥 [DEBUG P2] About to send init game message");
+                console.log("🔥 [DEBUG P2] TIMEOUT TRIGGERED - About to send init game message");
                 console.log("🔥 [DEBUG P2] NetworkManager connected:", this.networkManager?.isConnected);
+                console.log("🔥 [DEBUG P2] NetworkManager wsSocket exists:", !!this.networkManager?.wsSocket);
+                console.log("🔥 [DEBUG P2] NetworkManager role:", this.networkManager?.role);
+                
+                if (!this.networkManager?.isConnected) {
+                    console.error("🔥 [DEBUG P2] ERROR: NetworkManager not connected!");
+                    return;
+                }
+                
+                if (!this.networkManager?.wsSocket) {
+                    console.error("🔥 [DEBUG P2] ERROR: NetworkManager wsSocket doesn't exist!");
+                    return;
+                }
+                
                 this.gameStatusMessageElement.textContent = "Initializing game...";
+                console.log("🔥 [DEBUG P2] Calling sendInitGame() now...");
                 this.networkManager.sendInitGame();
-                console.log("🔥 [DEBUG P2] Init game message sent");
+                console.log("🔥 [DEBUG P2] sendInitGame() call completed");
             }, 3000); // Wait 3 seconds to ensure both players are connected
             
         }).catch(error => {

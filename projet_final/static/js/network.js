@@ -94,9 +94,7 @@ class NetworkManager {
             this.wsSocket.on('tcp_connected', (data) => {
                 this.log(`Connected to TCP server ${data.host}:${data.port}`, 'success');
                 this.isConnected = true;
-                
-                // Attendre d'abord l'assignation de rôle avant d'envoyer le code 0
-                console.log('[NetworkManager] TCP connected - waiting for role assignment before sending init');
+                console.log('[NetworkManager] TCP connected successfully');
             });
             
             this.wsSocket.on('tcp_connection_failed', (data) => {

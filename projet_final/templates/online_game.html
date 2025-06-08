@@ -187,41 +187,16 @@
                     // Show server info toggle button and get local IP
                     showServerInfo(serverPort);
                     
-                    // Start as server
-                    networkManager.connect(true).then(() => {
-                        statusDisplay.textContent = 'Waiting for client';
-                        document.getElementById('init-game-btn').style.display = 'inline-block';
-                        document.getElementById('resign-btn').style.display = 'inline-block';
-                        document.getElementById('timeout-btn').style.display = 'inline-block';
-                        
-                        // Setup Init Game button
-                        setupInitGameButton();
-                        
-                    }).catch(error => {
-                        statusDisplay.textContent = 'Connection failed';
-                        statusMessage.textContent = 'Failed to start server: ' + error;
-                    });
+                    // Use the proper startAsServer method from game.js
+                    window.game.startAsServer();
                     
                 } else if (onlineRole === 'client') {
                     gameTitle.textContent = 'Othello - Joining Game';
                     roleDisplay.textContent = 'Client (White - P2)';
                     statusMessage.textContent = `Connecting to ${serverIP}:${serverPort}...`;
                     
-                    // Start as client
-                    networkManager.connect(false).then(() => {
-                        statusDisplay.textContent = 'Connected';
-                        statusMessage.textContent = 'Connected to server. Ready to start game.';
-                        document.getElementById('init-game-btn').style.display = 'inline-block';
-                        document.getElementById('resign-btn').style.display = 'inline-block';
-                        document.getElementById('timeout-btn').style.display = 'inline-block';
-                        
-                        // Setup Init Game button
-                        setupInitGameButton();
-                        
-                    }).catch(error => {
-                        statusDisplay.textContent = 'Connection failed';
-                        statusMessage.textContent = 'Failed to connect to server: ' + error;
-                    });
+                    // Use the proper startAsClient method from game.js that includes auto-init logic
+                    window.game.startAsClient();
                 }
             } else {
                 statusMessage.textContent = 'Error: NetworkManager not available';
@@ -373,30 +348,10 @@
             }, 2000);
         }
 
-        // Setup Init Game button functionality
+        // Setup Init Game button functionality - No longer needed as initialization is automatic
         function setupInitGameButton() {
-            const initGameBtn = document.getElementById('init-game-btn');
-            if (initGameBtn) {
-                initGameBtn.onclick = () => {
-                    console.log("Init Game button clicked");
-                    if (networkManager && networkManager.isConnected) {
-                        console.log("Sending protocol message 0 to initialize game...");
-                        
-                        // Send init game message (protocol 0)
-                        if (networkManager.wsSocket) {
-                            networkManager.wsSocket.emit('tcp_send', { 
-                                message: { type: 'init_game' } 
-                            });
-                        }
-                        
-                        initGameBtn.style.display = 'none';
-                        statusMessage.textContent = "Game initialization sent. Waiting for response...";
-                    } else {
-                        console.warn("Init Game button clicked but not connected.");
-                        statusMessage.textContent = "Cannot initialize game. Not connected to server.";
-                    }
-                };
-            }
+            // Function kept for compatibility but no longer used
+            // Initialization now happens automatically via game.js startAsClient()/startAsServer()
         }
     </script>
 </body>
