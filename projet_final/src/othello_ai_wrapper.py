@@ -32,32 +32,17 @@ class HardAIWrapper:
             # Calculate empty squares for depth determination
             empty_count = sum(1 for row in board.board for cell in row if cell is None)
             
-            # 🚀 PROFONDEUR HAUTE PERFORMANCE - MAX 26, MIN 18 🚀
-            if empty_count <= 4:
-                max_depth = 26                        # 🚀 Endgame ultra profond
-            elif empty_count <= 8:
-                max_depth = 24                        # 🚀 Late game très profond
-            elif empty_count <= 12:
-                max_depth = 22                        # 🚀 Midgame profond
-            elif empty_count <= 20:
-                max_depth = 21                        # 🚀 Early midgame profond
-            elif empty_count <= 30:
-                max_depth = 20                        # 🚀 Opening profond
-            elif empty_count <= 40:
-                max_depth = 19                        # 🚀 Early opening profond
-            elif empty_count <= 50:
-                max_depth = 18                        # 🚀 Very early profond
-            else:
-                max_depth = 18                        # 🚀 First moves minimum
+            # 🔧 LAISSER LE C DÉCIDER - PROFONDEUR FIXE
+            max_depth = 20  # Le C va automatiquement limiter avec get_search_depth()
             
-            print(f"🔥 IA C Hard AGRESSIVE: Profondeur {max_depth} pour {empty_count} cases vides")
+            print(f"🔥 IA C demande profondeur {max_depth} pour {empty_count} cases vides (le C va limiter automatiquement)")
             
             # 🔥 RASPBERRY PI - ZERO THREADING, ZERO SIGNAL 🔥
             import time
             
             try:
                 start_time = time.time()
-                print(f"🔥 IA C Raspberry Pi - Profondeur {max_depth}")
+                print(f"🔥 IA C va calculer (limitation RPi interne activée)")
                 
                 # Direct call - no timeout, no threading, no signal
                 row, col = othello_ai.get_best_move(board_array, player_num, max_depth)

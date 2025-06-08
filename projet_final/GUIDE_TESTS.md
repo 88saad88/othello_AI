@@ -1,8 +1,8 @@
-# 🎮 Guide des Tests de Compatibilité Othello - Protocole Amélioré
+# 🎮 Guide des Tests de Compatibilité Othello
 
 ## 🎯 Objectif
 
-Valider que votre serveur Python respecte le protocole amélioré avec timeouts de 60s, gestion d'erreurs avec comptage, et récupération de coups perdus.
+Valider que votre serveur Python respecte le protocole standard et peut communiquer avec des clients externes écrits dans d'autres langages.
 
 ## 🚀 Démarrage Rapide
 
@@ -66,12 +66,9 @@ python test_server.py 4322
 -1             - OK (jeu initialisé)
 1|move|player  - Coup joué (ex: 1|E4|B)
 2|winner       - Fin de jeu (ex: 2|B, 2|W, 2|NONE)
-4              - Signal timeout (1 minute)
 -3             - Coup illégal
 -2             - Erreur serveur
 -5             - Message mal compris
--6|move|player - Récupération coup perdu
--7             - Abandon automatique (2 erreurs identiques)
 ```
 
 ## 🧪 Scénarios de Test
