@@ -461,7 +461,22 @@ def handle_client_connection(client_socket, addr):
                 response = process_protocol_message(message, role)
                 
                 if response is not None:
-                    if response.startswith("1|"):
+                    if response.startswith("1|") and "|GAME_END|" in response:
+                        # Special case: move + game end
+                        parts = response.split("|GAME_END|")
+                        move_part = parts[0]  # "1|move|player"
+                        winner_code = parts[1]  # "winner"
+                        
+                        # First broadcast the move
+                        print(f"📡 Diffusion du dernier coup: {move_part}")
+                        broadcast_to_tcp_clients(move_part, exclude_socket=None)
+                        
+                        # Then broadcast game end
+                        game_end_msg = f"2|{winner_code}"
+                        print(f"🏁 Fin de partie: {game_end_msg}")
+                        broadcast_to_tcp_clients(game_end_msg)
+                        
+                    elif response.startswith("1|"):
                         # This is a move broadcast - for AI vs AI, send to EVERYONE (including sender)
                         print(f"📡 Diffusion du coup à TOUS les clients: {response}")
                         broadcast_to_tcp_clients(response, exclude_socket=None)  # No exclusion for AI vs AI
@@ -732,14 +747,18 @@ def process_protocol_message(message, role):
                     return f"1|{move_notation}|{player}"
                 else:
                     # Game over - no one can move
-                    print(f"Game over - no valid moves for either player")
+                    # But we need to broadcast the move first, then handle game over
+                    print(f"Game over detected - no valid moves for either player")
                     network_game_state['game_active'] = False
+                    
+                    # Mark that we need to send game over after this move
+                    # Return special format to indicate both move and game end
                     winner = game.board.get_winner()
                     if winner:
                         winner_code = winner.value
                     else:
                         winner_code = "NONE"
-                    return f"2|{winner_code}"
+                    return f"1|{move_notation}|{player}|GAME_END|{winner_code}"
             
             # Normal move - return to be broadcast by caller
             # Game end will only happen when both players consecutively pass (NONE)

@@ -211,7 +211,10 @@ class OthelloGame {
             this.gameMode = 'ia-vs-ia';
             this.currentPlayer = 'black';
             this.updateValidMoves();
-            setTimeout(() => { this.runAIVsAIGame(); }, 500);
+            // Only start AI vs AI in solo mode, not in network mode
+            if (this.mainMode === 'solo') {
+                setTimeout(() => { this.runAIVsAIGame(); }, 500);
+            }
         } else {
             this.gameMode = mode;
         }
@@ -1373,15 +1376,9 @@ class OthelloGame {
                     if (role === 'P1') {
                         this.gameStatusMessageElement.textContent = "P1 (Black AI) - Ready to start...";
                         
-                        // Auto-start first AI move after both players connect
-                        console.log('[IA vs IA] P1 role assigned - will auto-start when ready');
-                        setTimeout(() => {
-                            if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === 'black' && this.validMoves.size > 0) {
-                                console.log('[IA vs IA] Auto-triggering P1 first move');
-                                this.gameStatusMessageElement.textContent = "Game started! Black AI playing...";
-                                this.makeNetworkAIMove();
-                            }
-                        }, 3000); // Wait 3 seconds for P2 to connect
+                        // Auto-start first AI move only after game is properly initialized with "0" message
+                        console.log('[IA vs IA] P1 role assigned - waiting for game initialization');
+                        this.gameStatusMessageElement.textContent = "P1 (Black AI) - Waiting for P2 and game initialization...";
                     } else {
                         this.gameStatusMessageElement.textContent = "P2 (White AI) - Waiting for Black's first move...";
                     }
