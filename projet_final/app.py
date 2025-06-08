@@ -633,7 +633,27 @@ def process_protocol_message(message, role):
         network_game_state['game_active'] = True
         print(f"✅ Jeu initialisé manuellement suite à la demande de {role}. Tour actuel: {network_game_state['current_turn']}")
         
-        return None  # No response - let players start making moves
+        # Automatically make Black's first move
+        game = game_instances['network_game']
+        try:
+            # Get AI move for Black
+            ai_move = game.get_ai_move('hard', 'B')
+            if ai_move and ai_move != 'NONE':
+                # Convert coordinates to move notation (e.g., D3)
+                move_notation = chr(65 + ai_move['col']) + str(ai_move['row'] + 1)
+                
+                # Apply the move to the game state
+                game.board.make_move(ai_move['row'], ai_move['col'], Player.BLACK)
+                network_game_state['current_turn'] = 'W'  # Switch to White
+                
+                print(f"🤖 Black AI automatically played first move: {move_notation}")
+                return f"1|{move_notation}|B"  # Return Black's first move
+            else:
+                print("⚠️ Black AI could not find a valid first move")
+                return "-2"  # Internal error
+        except Exception as e:
+            print(f"❌ Error making Black's automatic first move: {e}")
+            return "-2"  # Internal error
     
     elif code == 1:  # Play move
         if len(parts) != 3:
