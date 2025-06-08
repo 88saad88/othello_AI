@@ -1353,47 +1353,10 @@ class OthelloGame {
         
         // Protocol-agnostic handlers - these should work with ANY TCP Othello server
         
-        // Handle role assignment (server-specific for connection setup)
-        this.networkManager.on(-1, (role) => {
-            console.log('[Game] Role assignment received:', role);
-            
-            if (role && (role === 'P1' || role === 'P2')) {
-                // This is role assignment
-                this.networkManager.role = role;
-                if (this.playerRoleElement) {
-                    this.playerRoleElement.textContent = `Your role: ${role} (${role === 'P1' ? 'Black' : 'White'})`;
-                }
-                
-                // Keep current game mode
-                console.log(`[Game] Role assigned: ${role}, keeping game mode: ${this.gameMode}`);
-                
-                this.initializeBoard();
-                this.currentPlayer = 'black'; // Black always starts
-                document.getElementById('current-player').textContent = 'Black';
-                this.updateValidMoves();
-                
-                if (this.gameMode === 'ia-vs-ia') {
-                    if (role === 'P1') {
-                        this.gameStatusMessageElement.textContent = "P1 (Black AI) - Ready to start...";
-                        
-                        // Auto-start first AI move only after game is properly initialized with "0" message
-                        console.log('[IA vs IA] P1 role assigned - waiting for game initialization');
-                        this.gameStatusMessageElement.textContent = "P1 (Black AI) - Waiting for P2 and game initialization...";
-                    } else {
-                        this.gameStatusMessageElement.textContent = "P2 (White AI) - Waiting for Black's first move...";
-                    }
-                } else {
-                    // Mode PvP
-                    if (role === 'P1') {
-                        this.gameStatusMessageElement.textContent = "P1 (Black Player) - Ready to play!";
-                    } else {
-                        this.gameStatusMessageElement.textContent = "P2 (White Player) - Waiting for Black's first move...";
-                    }
-                }
-            } else {
-                // Simple OK response
-                console.log('[Game] Received -1 but not role assignment - ignoring');
-            }
+        // Handle any -1 responses (but don't rely on them for role assignment)
+        this.networkManager.on(-1, (data) => {
+            console.log('[Game] Received -1 response (ignoring for role assignment):', data);
+            // Role is now determined by connection type (server vs client)
         });
         
         // Handle moves (standard TCP protocol)
@@ -1739,12 +1702,30 @@ class OthelloGame {
         this.isServer = true;
         this.networkManager.connect(true).then(() => {
             console.log("Connected as server (P1 - Black)");
-            this.gameStatusMessageElement.textContent = "Server started - Waiting for client...";
+            
+            // Set role for server
+            this.networkManager.role = 'P1';
+            if (this.playerRoleElement) {
+                this.playerRoleElement.textContent = `Your role: P1 (Black)`;
+            }
+            
+            // Initialize game state
+            this.initializeBoard();
+            this.currentPlayer = 'black'; // Black always starts
+            document.getElementById('current-player').textContent = 'Black';
+            this.updateValidMoves();
+            
+            // Update status based on game mode
+            if (this.gameMode === 'ia-vs-ia') {
+                this.gameStatusMessageElement.textContent = "P1 (Black AI) - Waiting for P2 and game initialization...";
+            } else {
+                this.gameStatusMessageElement.textContent = "P1 (Black Player) - Waiting for client connection...";
+            }
+            
             if (this.serverStatusElement) {
                 this.serverStatusElement.textContent = "Server (Black)";
             }
             
-            // Keep current game mode (don't force IA vs IA)
             console.log('Server started with game mode:', this.gameMode);
         }).catch(error => {
             console.error("Failed to start as server:", error);
@@ -1756,24 +1737,39 @@ class OthelloGame {
         this.isServer = false;
         this.networkManager.connect(false).then(() => {
             console.log("Connected as client (P2 - White)");
-            this.gameStatusMessageElement.textContent = "Connected as client - Waiting for role assignment...";
+            
+            // Set role for client
+            this.networkManager.role = 'P2';
+            if (this.playerRoleElement) {
+                this.playerRoleElement.textContent = `Your role: P2 (White)`;
+            }
+            
+            // Initialize game state
+            this.initializeBoard();
+            this.currentPlayer = 'black'; // Black always starts
+            document.getElementById('current-player').textContent = 'Black';
+            this.updateValidMoves();
+            
+            // Update status based on game mode
+            if (this.gameMode === 'ia-vs-ia') {
+                this.gameStatusMessageElement.textContent = "P2 (White AI) - Waiting for Black's first move...";
+            } else {
+                this.gameStatusMessageElement.textContent = "P2 (White Player) - Waiting for Black's first move...";
+            }
+            
             if (this.serverStatusElement) {
                 this.serverStatusElement.textContent = "Client (White)";
             }
             
-            // Keep current game mode (don't force IA vs IA)
             console.log('Client connected with game mode:', this.gameMode);
             
-            // Wait for role assignment before sending init
-            this.networkManager.on(-1, (role) => {
-                if (role === 'P2') {
-                    console.log("Role confirmed as P2 (White) - Sending init game");
-                    this.gameStatusMessageElement.textContent = "Role assigned - Initializing game...";
-                    setTimeout(() => {
-                        this.networkManager.sendInitGame();
-                    }, 1000); // Wait 1 second before sending init
-                }
-            });
+            // As P2 (client), wait a bit then send init game message
+            console.log("Connected as P2 (White) - Will send init game after delay");
+            setTimeout(() => {
+                console.log("P2 sending init game message");
+                this.gameStatusMessageElement.textContent = "Initializing game...";
+                this.networkManager.sendInitGame();
+            }, 2000); // Wait 2 seconds to ensure both players are connected
             
         }).catch(error => {
             console.error("Failed to start as client:", error);

@@ -404,8 +404,8 @@ def handle_client_connection(client_socket, addr):
     
     print(f"👤 Rôle assigné au client {addr}: {role}")
     
-    # Send role assignment according to protocol
-    send_tcp_message(client_socket, f"-1|{role}")
+    # NOTE: Do not send role assignment automatically
+    # The client will discover their role through game flow
     
     # Auto-initialize game when both players are connected
     if len(client_connections) == 2:
@@ -636,14 +636,14 @@ def process_protocol_message(message, role):
         # Automatically make Black's first move
         game = game_instances['network_game']
         try:
-            # Get AI move for Black
-            ai_move = game.get_ai_move('hard', 'B')
+            # Set current player to Black and get AI move
+            game.board.current_player = Player.BLACK
+            ai_move = game.get_ai_move('hard')
             if ai_move and ai_move != 'NONE':
-                # Convert coordinates to move notation (e.g., D3)
-                move_notation = chr(65 + ai_move['col']) + str(ai_move['row'] + 1)
+                # ai_move is already in notation format (e.g., "D3")
+                move_notation = ai_move
                 
-                # Apply the move to the game state
-                game.board.make_move(ai_move['row'], ai_move['col'], Player.BLACK)
+                # The move has already been applied by get_ai_move()
                 network_game_state['current_turn'] = 'W'  # Switch to White
                 
                 print(f"🤖 Black AI automatically played first move: {move_notation}")
