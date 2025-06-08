@@ -1763,13 +1763,16 @@ class OthelloGame {
             
             console.log('Client connected with game mode:', this.gameMode);
             
-            // As P2 (client), wait a bit then send init game message
-            console.log("Connected as P2 (White) - Will send init game after delay");
+            // As P2 (client), ALWAYS send init game message to start the game
+            console.log("🔥 [DEBUG P2] Connected as P2 (White) - Will send init game after delay");
+            console.log("🔥 [DEBUG P2] Current game mode:", this.gameMode);
             setTimeout(() => {
-                console.log("P2 sending init game message");
+                console.log("🔥 [DEBUG P2] About to send init game message");
+                console.log("🔥 [DEBUG P2] NetworkManager connected:", this.networkManager?.isConnected);
                 this.gameStatusMessageElement.textContent = "Initializing game...";
                 this.networkManager.sendInitGame();
-            }, 2000); // Wait 2 seconds to ensure both players are connected
+                console.log("🔥 [DEBUG P2] Init game message sent");
+            }, 3000); // Wait 3 seconds to ensure both players are connected
             
         }).catch(error => {
             console.error("Failed to start as client:", error);

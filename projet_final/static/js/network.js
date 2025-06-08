@@ -345,7 +345,7 @@ class NetworkManager {
         switch(message.type) {
             case 'init_game':
                 protocolMessage = '0';
-                console.log('[NetworkManager] Converting init_game to protocol message: 0');
+                console.log('🔥 [NetworkManager] Converting init_game to protocol message: 0');
                 break;
             case 'move':
                 protocolMessage = `1|${message.move}|${message.player}`;
@@ -364,10 +364,10 @@ class NetworkManager {
                 return;
         }
 
-        console.log('[NetworkManager] About to emit tcp_send with:', protocolMessage);
-        this.log(`Sending protocol message: ${protocolMessage}`, 'info');
+        console.log('🔥 [NetworkManager] About to emit tcp_send with:', protocolMessage);
+        this.log(`🔥 Sending protocol message: ${protocolMessage}`, 'info');
         this.wsSocket.emit('tcp_send', { raw_message: protocolMessage + '\n' });
-        console.log('[NetworkManager] tcp_send emitted successfully');
+        console.log('🔥 [NetworkManager] tcp_send emitted successfully');
     }
 
     // Getter pour savoir si c'est le tour du joueur
@@ -383,15 +383,16 @@ class NetworkManager {
     }
 
     sendInitGame() {
-        console.log('[NetworkManager] sendInitGame called');
-        console.log('[NetworkManager] Current state:', {
+        console.log('🔥 [NetworkManager] sendInitGame called');
+        console.log('🔥 [NetworkManager] Current state:', {
             isConnected: this.isConnected,
             wsSocket: !!this.wsSocket,
             role: this.role
         });
         
-        this.log('Sending game initialization request...', 'info');
+        this.log('🔥 Sending game initialization request...', 'info');
         this.send({ type: 'init_game' });
+        console.log('🔥 [NetworkManager] sendInitGame completed');
     }
 
     sendMove(move, player) {
