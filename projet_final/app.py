@@ -126,9 +126,18 @@ def get_ai_suggestion():
     difficulty = data.get('difficulty', 'hard')  # easy, medium, hard
     board_state = data.get('board_state')  # Board state from client
     current_player = data.get('current_player', 'black')  # Who should play
+    game_mode = data.get('game_mode') # 'network' or solo
     
-    # Create a temporary game instance with the provided state
-    if board_state:
+    game_for_ai = None
+
+    if game_mode == 'network':
+        # For network games, ALWAYS use the server's authoritative game instance
+        global network_game_manager
+        game_for_ai = network_game_manager
+        # Ensure the current player in the game manager is correctly set for the AI call
+        game_for_ai.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
+    elif board_state:
+        # For solo games with a provided board state (e.g., analysis tools)
         temp_game = GameManager()
         temp_game.board = OthelloBoard()
         
@@ -145,11 +154,13 @@ def get_ai_suggestion():
         # Set current player
         temp_game.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
         
-        # Use temp game for AI calculation
         game_for_ai = temp_game
     else:
-        # Use current game state
+        # Fallback for solo games without a provided board state
         game_for_ai = get_game_instance()
+
+    if not game_for_ai:
+        return jsonify({'success': False, 'message': 'Could not determine game instance for AI suggestion.'})
     
     # Get AI suggestion without modifying the board
     if difficulty == 'easy':
