@@ -617,7 +617,9 @@ def process_protocol_message(message, role):
         return "-5"  # Message misunderstood
     
     if code == 0:  # Initialize game
-        print(f"Received game initialization request from {role}")
+        print(f"🔥 [DEBUG] Received game initialization request from {role}")
+        print(f"🔥 [DEBUG] Current client connections: {len(client_connections)}")
+        print(f"🔥 [DEBUG] Game active: {network_game_state.get('game_active', False)}")
         
         # Check if we have enough players connected
         if len(client_connections) < 2:
@@ -636,9 +638,14 @@ def process_protocol_message(message, role):
         # Automatically make Black's first move
         game = game_instances['network_game']
         try:
+            print(f"🔥 [DEBUG] About to make Black's automatic first move")
             # Set current player to Black and get AI move
             game.board.current_player = Player.BLACK
+            print(f"🔥 [DEBUG] Set current player to BLACK")
+            
             ai_move = game.get_ai_move('hard')
+            print(f"🔥 [DEBUG] AI move result: {ai_move}")
+            
             if ai_move and ai_move != 'NONE':
                 # ai_move is already in notation format (e.g., "D3")
                 move_notation = ai_move
@@ -653,6 +660,8 @@ def process_protocol_message(message, role):
                 return "-2"  # Internal error
         except Exception as e:
             print(f"❌ Error making Black's automatic first move: {e}")
+            import traceback
+            traceback.print_exc()
             return "-2"  # Internal error
     
     elif code == 1:  # Play move
