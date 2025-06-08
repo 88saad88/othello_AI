@@ -493,8 +493,9 @@ def handle_client_connection(client_socket, addr):
                         winner_code = parts[1]  # "winner"
                         
                         # First broadcast the move
+                        sender_socket = get_socket_for_role(role)
                         print(f"📡 Diffusion du dernier coup: {move_part}")
-                        broadcast_to_tcp_clients(move_part, exclude_role=role, include_bridges=True)
+                        broadcast_to_tcp_clients(move_part, exclude_socket=sender_socket, include_bridges=True)
                         
                         # Then broadcast game end
                         game_end_msg = f"2|{winner_code}"
@@ -502,9 +503,10 @@ def handle_client_connection(client_socket, addr):
                         broadcast_to_tcp_clients(game_end_msg, include_bridges=True)
                         
                     elif response.startswith("1|"):
-                        # This is a move broadcast - send to all OTHER clients (exclude sender role)
+                        # This is a move broadcast - exclude sender role (standard protocol)
+                        sender_socket = get_socket_for_role(role)
                         print(f"📡 Diffusion du coup aux adversaires: {response}")
-                        broadcast_to_tcp_clients(response, exclude_role=role, include_bridges=True)  # Exclude sender role, include bridges
+                        broadcast_to_tcp_clients(response, exclude_socket=sender_socket, include_bridges=True)  # Standard protocol: exclude sender
                     elif response.startswith("2|"):
                         # This is a game end - send to all clients
                         print(f"🏁 Fin de partie: {response}")
@@ -601,6 +603,13 @@ def is_valid_move_format(move):
     col = move[0]
     row = move[1]
     return (col in 'ABCDEFGH' and row in '12345678')
+
+def get_socket_for_role(role):
+    """Get the socket connection for a specific role (P1 or P2)"""
+    for sock, sock_role in network_game_state.get('players', {}).items():
+        if sock_role == role:
+            return sock
+    return None
 
 def broadcast_to_tcp_clients(message, exclude_socket=None, exclude_role=None, include_bridges=False):
     """Broadcast message to all TCP clients except the sender role and optionally bridge connections"""
