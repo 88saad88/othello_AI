@@ -19,13 +19,14 @@ game_instances = {}
 server_socket = None
 client_connections = []
 websocket_to_tcp_bridge = {}  # Map WebSocket session ID to TCP client socket
-bridge_tcp_sockets = set()  # Track TCP sockets that are connected via WebSocket bridge
 
 # Add turn management for network game
 network_game_state = {
     'current_turn': 'B',  # B for Black (P1), W for White (P2)
     'game_active': False,
-    'players': {}  # Will store socket -> role mapping (e.g., {socket: 'P1'})
+    'players': {},  # Will store socket -> role mapping (e.g., {socket: 'P1'})
+    'last_moves': {},  # Maps role to last validated move for recovery
+    'move_history': []  # List of all valid moves for recovery
 }
 
 # Global state for the TCP server
@@ -225,9 +226,6 @@ def on_websocket_disconnect():
             tcp_socket.close()
         except:
             pass
-        # Remove from bridge tracking
-        if tcp_socket in bridge_tcp_sockets:
-            bridge_tcp_sockets.remove(tcp_socket)
         del websocket_to_tcp_bridge[request.sid]
 
 @socketio.on('tcp_connect')
@@ -242,7 +240,6 @@ def on_tcp_connect(data):
         tcp_socket.connect((host, port))
         
         websocket_to_tcp_bridge[sid] = tcp_socket
-        bridge_tcp_sockets.add(tcp_socket)  # Mark this socket as a bridge connection
         
         def tcp_receiver(ws_sid):
             """Receives messages from TCP and forwards them to the WebSocket client."""
@@ -264,11 +261,7 @@ def on_tcp_connect(data):
             except Exception as e:
                 print(f"TCP receiver error for {ws_sid}: {e}")
             finally:
-                if ws_sid in websocket_to_tcp_bridge:
-                    # Remove from bridge tracking
-                    tcp_sock = websocket_to_tcp_bridge[ws_sid]
-                    if tcp_sock in bridge_tcp_sockets:
-                        bridge_tcp_sockets.remove(tcp_sock)
+                if ws_sid in websocket_to_tcp_bridge: 
                     del websocket_to_tcp_bridge[ws_sid]
                 socketio.emit('tcp_disconnected', room=ws_sid)
         
@@ -434,10 +427,19 @@ def handle_client_connection(client_socket, addr):
     buffer = ""
     consecutive_errors = 0  # Track consecutive errors to prevent loops
     
+    # Gestion d'erreurs améliorée selon nouveau protocole
+    error_counts = {
+        'malformed': 0,
+        'timeout': 0,
+        'illegal_move': 0,
+        'server_error': 0
+    }
+    last_sent_message = None  # Pour récupération coup perdu
+    
     try:
         while True:
-            # Receive data with much longer timeout for AI games
-            client_socket.settimeout(300.0)  # 5 minute timeout instead of 30 seconds
+            # Timeout protocole: 60 secondes (1 minute)
+            client_socket.settimeout(60.0)
             data = client_socket.recv(1024)
             if not data:
                 print(f"🔌 Client {addr} ({role}) déconnecté (no data)")
@@ -470,8 +472,27 @@ def handle_client_connection(client_socket, addr):
                 # Process message using protocol logic
                 response = process_protocol_message(message, role)
                 
+                # Mémoriser le dernier message pour récupération
+                if message.startswith("1|"):
+                    last_sent_message = message
+                
                 if response is not None:
-                    if response.startswith("1|") and "|GAME_END|" in response:
+                    # Gérer les codes d'erreur avec comptage
+                    if response in ["-3", "-5", "-2"]:
+                        error_type = {"-3": "illegal_move", "-5": "malformed", "-2": "server_error"}[response]
+                        error_counts[error_type] += 1
+                        print(f"⚠️ Erreur {error_type} #{error_counts[error_type]} pour {addr} ({role})")
+                        
+                        if error_counts[error_type] >= 2:
+                            # 2 erreurs du même type = abandon
+                            print(f"💥 2 erreurs {error_type} - abandon automatique pour {addr} ({role})")
+                            send_tcp_message(client_socket, "-7")  # Code abandon
+                            break
+                        else:
+                            # Première erreur - envoyer code d'erreur normal
+                            print(f"📤 Première erreur {error_type} à {addr} ({role}): {response}")
+                            send_tcp_message(client_socket, response)
+                    elif response.startswith("1|") and "|GAME_END|" in response:
                         # Special case: move + game end
                         parts = response.split("|GAME_END|")
                         move_part = parts[0]  # "1|move|player"
@@ -500,7 +521,21 @@ def handle_client_connection(client_socket, addr):
                         send_tcp_message(client_socket, response)
                 
     except socket.timeout:
-        print(f"⏰ Timeout pour client {addr} ({role}) après 5 minutes")
+        print(f"⏰ Timeout pour client {addr} ({role}) après 1 minute")
+        # Gérer timeout selon protocole
+        error_counts['timeout'] += 1
+        if error_counts['timeout'] >= 2:
+            print(f"💥 Client {addr} ({role}): 2 timeouts - abandon automatique")
+            try:
+                send_tcp_message(client_socket, "-7")  # Abandon après 2 timeouts
+            except:
+                pass
+        else:
+            print(f"📤 Envoi signal timeout à {addr} ({role})")
+            try:
+                send_tcp_message(client_socket, "4")  # Signal timeout
+            except:
+                pass
     except ConnectionResetError:
         print(f"🔌 Connexion réinitialisée par {addr} ({role})")
     except Exception as e:
@@ -517,9 +552,7 @@ def handle_client_connection(client_socket, addr):
         if client_socket in client_connections:
             client_connections.remove(client_socket)
         
-        # Remove from bridge tracking if applicable
-        if client_socket in bridge_tcp_sockets:
-            bridge_tcp_sockets.remove(client_socket)
+
         
         # Remove from players dict
         if client_socket in network_game_state['players']:
@@ -582,27 +615,59 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
     
     # Create a copy of the list to avoid modification during iteration
     clients_copy = client_connections[:]
-    # Exclude both the sender and bridge connections (to prevent double messages)
-    recipients = [sock for sock in clients_copy if sock != exclude_socket and sock not in bridge_tcp_sockets]
+    
+    # Instead of tracking bridge sockets, identify them by IP address
+    # Bridge connections come from localhost (127.0.0.1), real clients from external IPs
+    recipients = []
+    bridge_count = 0
+    direct_count = 0
+    
+    for sock in clients_copy:
+        if sock == exclude_socket:
+            continue
+            
+        # Get the peer address to determine if it's a bridge connection
+        try:
+            peer_addr = sock.getpeername()
+            if peer_addr[0] == '127.0.0.1':  # This is a bridge connection
+                bridge_count += 1
+                # Skip broadcasting to bridge connections - they'll get it via WebSocket
+                continue
+            else:
+                # This is a direct TCP connection
+                recipients.append(sock)
+                direct_count += 1
+        except:
+            # If we can't get peer address, treat as direct connection
+            recipients.append(sock)
+            direct_count += 1
     
     print(f"🔄 Broadcasting to {len(recipients)} direct TCP clients (excluding sender and bridge connections): {message.strip()}")
-    print(f"   Total clients: {len(clients_copy)}, Bridge clients: {len(bridge_tcp_sockets)}, Direct clients: {len(recipients)}")
+    print(f"   Total clients: {len(clients_copy)}, Bridge clients: {bridge_count}, Direct clients: {direct_count}")
     
     failed_connections = []
     
     for i, client_socket in enumerate(clients_copy):
-        if client_socket != exclude_socket and client_socket not in bridge_tcp_sockets:
-            try:
-                print(f"  → Direct TCP Client {i+1}: {message.strip()}")
-                send_tcp_message(client_socket, message)
-            except Exception as e:
-                # Mark connection as failed
-                print(f"  ✗ Direct TCP Client {i+1}: Connection failed ({e}), marking for removal")
-                failed_connections.append(client_socket)
-        elif client_socket == exclude_socket:
+        if client_socket == exclude_socket:
             print(f"  ✗ Client {i+1}: EXCLUDED (sender)")
-        elif client_socket in bridge_tcp_sockets:
-            print(f"  ✗ Client {i+1}: EXCLUDED (bridge connection - will receive via WebSocket)")
+            continue
+            
+        try:
+            peer_addr = client_socket.getpeername()
+            if peer_addr[0] == '127.0.0.1':  # Bridge connection
+                print(f"  ✗ Client {i+1}: EXCLUDED (bridge connection from {peer_addr[0]} - will receive via WebSocket)")
+            else:  # Direct TCP connection
+                print(f"  → Direct TCP Client {i+1} ({peer_addr[0]}): {message.strip()}")
+                send_tcp_message(client_socket, message)
+        except Exception as e:
+            # Either getpeername failed or send failed
+            try:
+                # Try to send anyway if getpeername failed
+                print(f"  → TCP Client {i+1} (unknown addr): {message.strip()}")
+                send_tcp_message(client_socket, message)
+            except Exception as send_e:
+                print(f"  ✗ TCP Client {i+1}: Connection failed ({send_e}), marking for removal")
+                failed_connections.append(client_socket)
     
     # Clean up failed connections
     for failed_sock in failed_connections:
@@ -610,9 +675,7 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
             client_connections.remove(failed_sock)
             print(f"🧹 Removed failed connection from client list")
         
-        # Remove from bridge tracking if applicable
-        if failed_sock in bridge_tcp_sockets:
-            bridge_tcp_sockets.remove(failed_sock)
+
             
         # Also clean up from players dict if needed
         if failed_sock in network_game_state.get('players', {}):
@@ -775,6 +838,10 @@ def process_protocol_message(message, role):
             network_game_state['current_turn'] = 'W' if player == 'B' else 'B'
             print(f"Move {move_notation} by {player} successful. New turn: {network_game_state['current_turn']}")
             
+            # Mémoriser le coup validé pour récupération
+            network_game_state['last_moves'][role] = f"1|{move_notation}|{player}"
+            network_game_state['move_history'].append(f"1|{move_notation}|{player}")
+            
             # Check if next player has valid moves
             from src.othello_engine import Player
             next_player_enum = Player.WHITE if network_game_state['current_turn'] == 'W' else Player.BLACK
@@ -857,16 +924,31 @@ def process_protocol_message(message, role):
         print(f"{role} claimed timeout, {claimer_wins} wins")
         return f"2|{claimer_wins}"
     
-    elif code == -6:  # Move lost - resend the move
-        if len(parts) != 3:
-            return "-5"  # Incorrect format
+    elif code == -6:  # Move recovery request
+        print(f"Demande de récupération de coup perdu par {role}")
         
-        move_notation = parts[1].upper()
-        player = parts[2].upper()
+        # Vérifier si on a un dernier coup validé pour ce rôle
+        if role in network_game_state['last_moves']:
+            last_move = network_game_state['last_moves'][role]
+            parts = last_move.split('|')
+            if len(parts) == 3:
+                move_notation = parts[1]
+                player = parts[2]
+                print(f"📤 Récupération coup pour {role}: {move_notation} par {player}")
+                return f"-6|{move_notation}|{player}"
         
-        print(f"Move lost message from {role}: {move_notation} by {player}")
-        # Re-process the lost move as a regular move
-        return process_protocol_message(f"1|{move_notation}|{player}", role)
+        # Si aucun coup à récupérer, retourner le dernier coup de l'historique général
+        if network_game_state['move_history']:
+            last_global_move = network_game_state['move_history'][-1]
+            parts = last_global_move.split('|')
+            if len(parts) == 3:
+                move_notation = parts[1]
+                player = parts[2]
+                print(f"📤 Récupération dernier coup global pour {role}: {move_notation} par {player}")
+                return f"-6|{move_notation}|{player}"
+        
+        print(f"❌ Aucun coup à récupérer pour {role}")
+        return "-5"  # Aucun coup à récupérer
     
     # Handle response codes that don't need responses
     elif code in [-1, -2, -3, -5, -7]:
