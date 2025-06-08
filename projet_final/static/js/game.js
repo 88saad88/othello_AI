@@ -1865,7 +1865,7 @@ class OthelloGame {
                 body: JSON.stringify({
                     difficulty: 'hard',
                     board_state: this.board,
-                    current_player: this.currentPlayer
+                    current_player: localPlayerColor  // CORRECTION: utiliser la couleur du joueur local, pas this.currentPlayer
                 })
             });
             
