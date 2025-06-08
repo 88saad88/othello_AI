@@ -1862,7 +1862,31 @@ class OthelloGame {
                 
                 // Final check it's still our turn right before sending
                 if (this.currentPlayer === localPlayerColor) {
-                    console.log('[makeNetworkAIMove] SENDING C AI MOVE:', moveStr, 'for', this.currentPlayer);
+                    console.log('[makeNetworkAIMove] APPLYING and SENDING C AI MOVE:', moveStr, 'for', this.currentPlayer);
+                    
+                    // Apply the move locally before sending
+                    const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
+                    const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
+                    
+                    // Apply move to local board
+                    this.board[row][col] = this.currentPlayer;
+                    
+                    // Get pieces to flip
+                    const flips = this.getPiecesToFlipForColor(row, col, this.currentPlayer);
+                    for (const [flipRow, flipCol] of flips) {
+                        this.board[flipRow][flipCol] = this.currentPlayer;
+                    }
+                    
+                    // Update UI immediately
+                    this.renderBoard();
+                    this.updateScores();
+                    
+                    // Switch turn
+                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+                    this.updateValidMoves();
+                    
+                    console.log('[makeNetworkAIMove] Local move applied, now sending to server');
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 } else {
                     console.log('[makeNetworkAIMove] Turn changed while calculating, aborting move');
@@ -1876,7 +1900,30 @@ class OthelloGame {
                     const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
                     
                     if (this.currentPlayer === localPlayerColor) {
-                        console.log('[makeNetworkAIMove] SENDING FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
+                        console.log('[makeNetworkAIMove] APPLYING and SENDING FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
+                        
+                        // Apply the move locally before sending
+                        const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
+                        const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
+                        
+                        // Apply move to local board
+                        this.board[row][col] = this.currentPlayer;
+                        
+                        // Get pieces to flip
+                        const flips = this.getPiecesToFlipForColor(row, col, this.currentPlayer);
+                        for (const [flipRow, flipCol] of flips) {
+                            this.board[flipRow][flipCol] = this.currentPlayer;
+                        }
+                        
+                        // Update UI immediately
+                        this.renderBoard();
+                        this.updateScores();
+                        
+                        // Switch turn
+                        this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+                        document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+                        this.updateValidMoves();
+                        
                         this.networkManager.sendMove(moveStr, playerProtocol);
                     }
                 }
@@ -1893,7 +1940,30 @@ class OthelloGame {
                 
                 const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
                 if (this.currentPlayer === localPlayerColor) {
-                    console.log('[makeNetworkAIMove] SENDING ERROR FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
+                    console.log('[makeNetworkAIMove] APPLYING and SENDING ERROR FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
+                    
+                    // Apply the move locally before sending
+                    const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
+                    const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
+                    
+                    // Apply move to local board
+                    this.board[row][col] = this.currentPlayer;
+                    
+                    // Get pieces to flip
+                    const flips = this.getPiecesToFlipForColor(row, col, this.currentPlayer);
+                    for (const [flipRow, flipCol] of flips) {
+                        this.board[flipRow][flipCol] = this.currentPlayer;
+                    }
+                    
+                    // Update UI immediately
+                    this.renderBoard();
+                    this.updateScores();
+                    
+                    // Switch turn
+                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+                    this.updateValidMoves();
+                    
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 }
             }
