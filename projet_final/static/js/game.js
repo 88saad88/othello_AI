@@ -1617,6 +1617,12 @@ class OthelloGame {
         // Boucle IA vs IA : chaque couleur joue à tour de rôle avec l'IA hard
         if (this.checkGameOver()) return;
         if (this.gameMode !== 'ia-vs-ia') return;
+        
+        // 🚫 EN MODE ONLINE : Cette boucle NE DOIT PAS tourner - l'IA réseau gère les coups
+        if (this.mainMode === 'online') {
+            console.log('[runAIVsAIGame] STOPPED - Mode online détecté, utiliser makeNetworkAIMove() au lieu de cette boucle');
+            return;
+        }
         if (this.validMoves.size === 0) {
             // Passer le tour si aucun coup valide
             this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';

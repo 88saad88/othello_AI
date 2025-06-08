@@ -874,6 +874,7 @@ def process_protocol_message(message, role):
                         winner_code = "NONE"
                     return f"1|{move_notation}|{player}|GAME_END|{winner_code}"
             
+
             # Normal move - return to be broadcast by caller
             # Game end will only happen when both players consecutively pass (NONE)
             # Even if board is full, we need to follow the protocol: let opponent try to play first
