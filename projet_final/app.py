@@ -741,21 +741,9 @@ def process_protocol_message(message, role):
                         winner_code = "NONE"
                     return f"2|{winner_code}"
             
-            # Check if board is completely full (last piece placed)
-            empty_cells = sum(1 for row in game.board.board for cell in row if cell is None)
-            if empty_cells == 0:
-                # Board is full - game ends immediately
-                network_game_state['game_active'] = False
-                winner = game.board.get_winner()
-                if winner:
-                    winner_code = winner.value
-                else:
-                    winner_code = "NONE"
-                print(f"Game over - board full. Winner: {winner_code}")
-                return f"2|{winner_code}"
-            
             # Normal move - return to be broadcast by caller
             # Game end will only happen when both players consecutively pass (NONE)
+            # Even if board is full, we need to follow the protocol: let opponent try to play first
             return f"1|{move_notation}|{player}"
         else:
             print(f"Invalid move {move_notation} by {player}: {result.get('message', 'Unknown error')}")
