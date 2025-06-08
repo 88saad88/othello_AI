@@ -19,6 +19,7 @@ game_instances = {}
 server_socket = None
 client_connections = []
 websocket_to_tcp_bridge = {}  # Map WebSocket session ID to TCP client socket
+bridge_tcp_sockets = set()  # Track TCP sockets that are connected via WebSocket bridge
 
 # Add turn management for network game
 network_game_state = {
@@ -224,6 +225,9 @@ def on_websocket_disconnect():
             tcp_socket.close()
         except:
             pass
+        # Remove from bridge tracking
+        if tcp_socket in bridge_tcp_sockets:
+            bridge_tcp_sockets.remove(tcp_socket)
         del websocket_to_tcp_bridge[request.sid]
 
 @socketio.on('tcp_connect')
@@ -238,6 +242,7 @@ def on_tcp_connect(data):
         tcp_socket.connect((host, port))
         
         websocket_to_tcp_bridge[sid] = tcp_socket
+        bridge_tcp_sockets.add(tcp_socket)  # Mark this socket as a bridge connection
         
         def tcp_receiver(ws_sid):
             """Receives messages from TCP and forwards them to the WebSocket client."""
@@ -259,7 +264,12 @@ def on_tcp_connect(data):
             except Exception as e:
                 print(f"TCP receiver error for {ws_sid}: {e}")
             finally:
-                if ws_sid in websocket_to_tcp_bridge: del websocket_to_tcp_bridge[ws_sid]
+                if ws_sid in websocket_to_tcp_bridge:
+                    # Remove from bridge tracking
+                    tcp_sock = websocket_to_tcp_bridge[ws_sid]
+                    if tcp_sock in bridge_tcp_sockets:
+                        bridge_tcp_sockets.remove(tcp_sock)
+                    del websocket_to_tcp_bridge[ws_sid]
                 socketio.emit('tcp_disconnected', room=ws_sid)
         
         thread = threading.Thread(target=tcp_receiver, args=(sid,))
@@ -507,6 +517,10 @@ def handle_client_connection(client_socket, addr):
         if client_socket in client_connections:
             client_connections.remove(client_socket)
         
+        # Remove from bridge tracking if applicable
+        if client_socket in bridge_tcp_sockets:
+            bridge_tcp_sockets.remove(client_socket)
+        
         # Remove from players dict
         if client_socket in network_game_state['players']:
             del network_game_state['players'][client_socket]
@@ -562,36 +576,43 @@ def is_valid_move_format(move):
     return (col in 'ABCDEFGH' and row in '12345678')
 
 def broadcast_to_tcp_clients(message, exclude_socket=None):
-    """Broadcast message to all TCP clients except the sender"""
+    """Broadcast message to all TCP clients except the sender and bridge connections"""
     if not message:
         return
     
     # Create a copy of the list to avoid modification during iteration
     clients_copy = client_connections[:]
-    recipients = [sock for sock in clients_copy if sock != exclude_socket]
+    # Exclude both the sender and bridge connections (to prevent double messages)
+    recipients = [sock for sock in clients_copy if sock != exclude_socket and sock not in bridge_tcp_sockets]
     
-    print(f"🔄 Broadcasting to {len(recipients)} clients (excluding sender): {message.strip()}")
-    print(f"   Total clients: {len(clients_copy)}, Excluded: {exclude_socket is not None}")
+    print(f"🔄 Broadcasting to {len(recipients)} direct TCP clients (excluding sender and bridge connections): {message.strip()}")
+    print(f"   Total clients: {len(clients_copy)}, Bridge clients: {len(bridge_tcp_sockets)}, Direct clients: {len(recipients)}")
     
     failed_connections = []
     
     for i, client_socket in enumerate(clients_copy):
-        if client_socket != exclude_socket:
+        if client_socket != exclude_socket and client_socket not in bridge_tcp_sockets:
             try:
-                print(f"  → Client {i+1}: {message.strip()}")
+                print(f"  → Direct TCP Client {i+1}: {message.strip()}")
                 send_tcp_message(client_socket, message)
             except Exception as e:
                 # Mark connection as failed
-                print(f"  ✗ Client {i+1}: Connection failed ({e}), marking for removal")
+                print(f"  ✗ Direct TCP Client {i+1}: Connection failed ({e}), marking for removal")
                 failed_connections.append(client_socket)
-        else:
+        elif client_socket == exclude_socket:
             print(f"  ✗ Client {i+1}: EXCLUDED (sender)")
+        elif client_socket in bridge_tcp_sockets:
+            print(f"  ✗ Client {i+1}: EXCLUDED (bridge connection - will receive via WebSocket)")
     
     # Clean up failed connections
     for failed_sock in failed_connections:
         if failed_sock in client_connections:
             client_connections.remove(failed_sock)
             print(f"🧹 Removed failed connection from client list")
+        
+        # Remove from bridge tracking if applicable
+        if failed_sock in bridge_tcp_sockets:
+            bridge_tcp_sockets.remove(failed_sock)
             
         # Also clean up from players dict if needed
         if failed_sock in network_game_state.get('players', {}):
