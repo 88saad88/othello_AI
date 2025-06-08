@@ -517,8 +517,8 @@ def handle_client_connection(client_socket, addr):
                         else:
                             # Normal move - exclude sender role (standard protocol)
                             sender_socket = get_socket_for_role(role)
-                            print(f"📡 Diffusion du coup aux adversaires: {response}")
-                            broadcast_to_tcp_clients(response, exclude_socket=sender_socket, include_bridges=True)  # Standard protocol: exclude sender
+                            print(f"📡 Diffusion du coup aux adversaires (excluant rôle {role}): {response}")
+                            broadcast_to_tcp_clients(response, exclude_role=role, include_bridges=True)  # Use exclude_role instead of exclude_socket
                     elif response.startswith("2|"):
                         # This is a game end - send to all clients
                         print(f"🏁 Fin de partie: {response}")
@@ -693,8 +693,18 @@ def broadcast_to_tcp_clients(message, exclude_socket=None, exclude_role=None, in
             peer_addr = client_socket.getpeername()
             if peer_addr[0] == '127.0.0.1':  # Bridge connection
                 if include_bridges:
-                    print(f"  → BRIDGE TCP Client {i+1} ({peer_addr[0]}): {message.strip()}")
-                    send_tcp_message(client_socket, message)
+                    # Check if this bridge should be excluded by role
+                    should_exclude = False
+                    if exclude_role and client_socket in network_game_state.get('players', {}):
+                        sock_role = network_game_state['players'][client_socket]
+                        if sock_role == exclude_role:
+                            should_exclude = True
+                    
+                    if should_exclude:
+                        print(f"  ✗ BRIDGE Client {i+1} ({peer_addr[0]}): EXCLUDED (sender role {exclude_role})")
+                    else:
+                        print(f"  → BRIDGE TCP Client {i+1} ({peer_addr[0]}): {message.strip()}")
+                        send_tcp_message(client_socket, message)
                 else:
                     print(f"  ✗ Client {i+1}: EXCLUDED (bridge connection from {peer_addr[0]} - will receive via WebSocket)")
             else:  # Direct TCP connection
