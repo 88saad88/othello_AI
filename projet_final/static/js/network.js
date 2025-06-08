@@ -399,7 +399,6 @@ class NetworkManager {
         const currentTime = Date.now();
         
         console.log(`[NetworkManager] [SENDMOVE CALLED] move: ${move}, player: ${player}`);
-        console.log(`[NetworkManager] [SENDMOVE STACK]`, new Error().stack);
         
         if (this.lastSentMessage === currentMessage && (currentTime - this.lastMessageTime) < 1000) {
             console.log('[NetworkManager] [ANTI-DUPLICATE] Ignoring duplicate move message:', currentMessage);

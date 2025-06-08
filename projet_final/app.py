@@ -503,10 +503,17 @@ def handle_client_connection(client_socket, addr):
                         broadcast_to_tcp_clients(game_end_msg, include_bridges=True)
                         
                     elif response.startswith("1|"):
-                        # This is a move broadcast - exclude sender role (standard protocol)
-                        sender_socket = get_socket_for_role(role)
-                        print(f"📡 Diffusion du coup aux adversaires: {response}")
-                        broadcast_to_tcp_clients(response, exclude_socket=sender_socket, include_bridges=True)  # Standard protocol: exclude sender
+                        # Special case: automatic Black move from init (code 0) - exclude P1 (Black player), not initiator
+                        if response.endswith("|B") and message.strip() == "0":
+                            # This is the automatic first Black move from init - exclude P1 (Black), not the initiator
+                            p1_socket = get_socket_for_role("P1")
+                            print(f"📡 Diffusion du coup automatique Black aux adversaires (excluant P1): {response}")
+                            broadcast_to_tcp_clients(response, exclude_socket=p1_socket, include_bridges=True)
+                        else:
+                            # Normal move - exclude sender role (standard protocol)
+                            sender_socket = get_socket_for_role(role)
+                            print(f"📡 Diffusion du coup aux adversaires: {response}")
+                            broadcast_to_tcp_clients(response, exclude_socket=sender_socket, include_bridges=True)  # Standard protocol: exclude sender
                     elif response.startswith("2|"):
                         # This is a game end - send to all clients
                         print(f"🏁 Fin de partie: {response}")
