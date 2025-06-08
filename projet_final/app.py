@@ -494,7 +494,7 @@ def handle_client_connection(client_socket, addr):
                         
                         # First broadcast the move
                         print(f"📡 Diffusion du dernier coup: {move_part}")
-                        broadcast_to_tcp_clients(move_part, exclude_socket=None, include_bridges=True)
+                        broadcast_to_tcp_clients(move_part, exclude_role=role, include_bridges=True)
                         
                         # Then broadcast game end
                         game_end_msg = f"2|{winner_code}"
@@ -502,9 +502,9 @@ def handle_client_connection(client_socket, addr):
                         broadcast_to_tcp_clients(game_end_msg, include_bridges=True)
                         
                     elif response.startswith("1|"):
-                        # This is a move broadcast - for AI vs AI, send to EVERYONE (including bridges)
-                        print(f"📡 Diffusion du coup à TOUS les clients: {response}")
-                        broadcast_to_tcp_clients(response, exclude_socket=None, include_bridges=True)  # Include bridges for AI vs AI
+                        # This is a move broadcast - send to all OTHER clients (exclude sender role)
+                        print(f"📡 Diffusion du coup aux adversaires: {response}")
+                        broadcast_to_tcp_clients(response, exclude_role=role, include_bridges=True)  # Exclude sender role, include bridges
                     elif response.startswith("2|"):
                         # This is a game end - send to all clients
                         print(f"🏁 Fin de partie: {response}")
@@ -602,8 +602,8 @@ def is_valid_move_format(move):
     row = move[1]
     return (col in 'ABCDEFGH' and row in '12345678')
 
-def broadcast_to_tcp_clients(message, exclude_socket=None, include_bridges=False):
-    """Broadcast message to all TCP clients except the sender and optionally bridge connections"""
+def broadcast_to_tcp_clients(message, exclude_socket=None, exclude_role=None, include_bridges=False):
+    """Broadcast message to all TCP clients except the sender role and optionally bridge connections"""
     if not message:
         return
     
@@ -617,8 +617,15 @@ def broadcast_to_tcp_clients(message, exclude_socket=None, include_bridges=False
     direct_count = 0
     
     for sock in clients_copy:
+        # Skip if this is the excluded socket
         if sock == exclude_socket:
             continue
+            
+        # Skip if this socket belongs to the excluded role
+        if exclude_role and sock in network_game_state.get('players', {}):
+            sock_role = network_game_state['players'][sock]
+            if sock_role == exclude_role:
+                continue
             
         # Get the peer address to determine if it's a bridge connection
         try:
@@ -646,9 +653,20 @@ def broadcast_to_tcp_clients(message, exclude_socket=None, include_bridges=False
     failed_connections = []
     
     for i, client_socket in enumerate(clients_copy):
+        # Check for exclusions
         if client_socket == exclude_socket:
-            print(f"  ✗ Client {i+1}: EXCLUDED (sender)")
+            print(f"  ✗ Client {i+1}: EXCLUDED (sender socket)")
             continue
+            
+        if exclude_role and client_socket in network_game_state.get('players', {}):
+            sock_role = network_game_state['players'][client_socket]
+            if sock_role == exclude_role:
+                try:
+                    peer_addr = client_socket.getpeername()
+                    print(f"  ✗ Client {i+1} ({peer_addr[0]}): EXCLUDED (sender role {exclude_role})")
+                except:
+                    print(f"  ✗ Client {i+1}: EXCLUDED (sender role {exclude_role})")
+                continue
             
         try:
             peer_addr = client_socket.getpeername()
