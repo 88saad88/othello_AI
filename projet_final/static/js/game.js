@@ -1560,13 +1560,28 @@ class OthelloGame {
         console.log('[Network Callback] onIllegalMove (-3)');
         
         this.networkManager.log('Server reported Illegal Move (-3)', 'warning');
-        this.gameStatusMessageElement.textContent = "Illegal move detected. Please try again.";
+        this.gameStatusMessageElement.textContent = "Illegal move detected. Restoring board state...";
+        
+        // ROLLBACK: Restore board state to before the rejected move
+        if (this.lastBoardState && this.lastCurrentPlayer) {
+            console.log('[onIllegalMove] ROLLBACK: Restoring board state before rejected move');
+            this.board = this.lastBoardState.map(row => [...row]);
+            this.currentPlayer = this.lastCurrentPlayer;
+            
+            // Update UI
+            this.renderBoard();
+            this.updateScores();
+            this.updateValidMoves();
+            document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+            
+            console.log('[onIllegalMove] Board state restored successfully');
+        }
         
         // For AI vs AI mode, retry after a short delay
         if (this.gameMode === 'ia-vs-ia') {
             const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
             if (this.currentPlayer === localPlayerColor && this.validMoves.size > 0) {
-                console.log('[onIllegalMove] Retrying AI move after illegal move...');
+                console.log('[onIllegalMove] Retrying AI move after rollback...');
                 setTimeout(() => {
                     if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === localPlayerColor) {
                         this.makeNetworkAIMove();
@@ -1637,7 +1652,7 @@ class OthelloGame {
         try {
             console.log(`🚀 IA vs IA: Calcul du coup avec l'IA C pour ${this.currentPlayer}`);
             
-            // Appeler l'endpoint Flask pour obtenir une suggestion (sans appliquer le coup)
+            // Appeler l'endpoint Flask pour obtenir une suggestion (basée sur l'état serveur autoritaire)
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
@@ -1645,7 +1660,6 @@ class OthelloGame {
                 },
                 body: JSON.stringify({
                     difficulty: 'hard',  // Utiliser l'IA C hard
-                    board_state: this.board,
                     current_player: this.currentPlayer
                 })
             });
@@ -1825,6 +1839,10 @@ class OthelloGame {
         
         console.log('[makeNetworkAIMove] STARTING AI CALCULATION FOR', this.currentPlayer.toUpperCase());
 
+        // Save board state for potential rollback
+        this.lastBoardState = this.board.map(row => [...row]);
+        this.lastCurrentPlayer = this.currentPlayer;
+
         try {
             // Check if AI has any valid moves
             if (this.validMoves.size === 0) {
@@ -1837,7 +1855,7 @@ class OthelloGame {
             // 🚀 CORRECTION : Utiliser l'IA C au lieu de getRandomMove()
             console.log('[makeNetworkAIMove] Using C AI for network move calculation');
             
-            // Appeler l'endpoint Flask pour obtenir une suggestion (sans appliquer le coup)
+            // Appeler l'endpoint Flask pour obtenir une suggestion (basée sur l'état serveur autoritaire)
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
@@ -1845,7 +1863,6 @@ class OthelloGame {
                 },
                 body: JSON.stringify({
                     difficulty: 'hard',  // Utiliser l'IA C hard
-                    board_state: this.board,
                     current_player: this.currentPlayer
                 })
             });
