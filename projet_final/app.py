@@ -410,19 +410,13 @@ def handle_client_connection(client_socket, addr):
     # NOTE: Do not send role assignment automatically
     # The client will discover their role through game flow
     
-    # Auto-initialize game when both players are connected
-    if len(client_connections) == 2:
-        print("🎮 Deux joueurs connectés - Initialisation automatique du jeu")
+    # Auto-initialize game when players are connected (WebSocket or direct TCP)
+    if len(client_connections) >= 1:  # Allow WebSocket bridge connection
+        print(f"🎮 {len(client_connections)} connexion(s) - Prêt pour l'initialisation du jeu")
         
-        # Initialize or reset shared game for network play
-        game_instances['network_game'] = GameManager()
-        print("Reset/Created network game instance")
-        
-        # Reset turn management
-        network_game_state['current_turn'] = 'B'  # Black always starts
-        network_game_state['game_active'] = True
-        print(f"✅ Jeu initialisé automatiquement. Tour actuel: {network_game_state['current_turn']}")
-        print("🎯 P1 (Black) peut maintenant jouer le premier coup")
+        # Don't auto-initialize here - wait for explicit initialization message
+        # This allows both WebSocket and direct TCP modes to work properly
+        print("⏳ En attente du message d'initialisation explicite")
     
     buffer = ""
     consecutive_errors = 0  # Track consecutive errors to prevent loops
@@ -558,10 +552,10 @@ def handle_client_connection(client_socket, addr):
         if client_socket in network_game_state['players']:
             del network_game_state['players'][client_socket]
         
-        # If we're down to less than 2 players, deactivate the game
-        if len(client_connections) < 2:
+        # If we have no connections left, deactivate the game
+        if len(client_connections) < 1:
             network_game_state['game_active'] = False
-            print("⚠️ Moins de 2 joueurs - Jeu désactivé")
+            print("⚠️ Aucune connexion - Jeu désactivé")
         
         print(f"📊 Clients restants: {len(client_connections)}")
 
@@ -681,10 +675,10 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
         if failed_sock in network_game_state.get('players', {}):
             del network_game_state['players'][failed_sock]
     
-    # Update game state if we have less than 2 players
-    if len(client_connections) < 2 and network_game_state.get('game_active', False):
+    # Update game state if we have no connections left
+    if len(client_connections) < 1 and network_game_state.get('game_active', False):
         network_game_state['game_active'] = False
-        print("⚠️ Game deactivated due to insufficient players after broadcast cleanup")
+        print("⚠️ Game deactivated due to no connections after broadcast cleanup")
         print(f"📊 Remaining clients: {len(client_connections)}")
 
 def process_protocol_message(message, role):
@@ -705,10 +699,12 @@ def process_protocol_message(message, role):
         print(f"🔥 [DEBUG] Current client connections: {len(client_connections)}")
         print(f"🔥 [DEBUG] Game active: {network_game_state.get('game_active', False)}")
         
-        # Check if we have enough players connected
-        if len(client_connections) < 2:
-            print(f"⚠️ Pas assez de joueurs connectés ({len(client_connections)}/2)")
-            return "-2"  # Internal error - not enough players
+        # For WebSocket communication, we can have 1 connection (the bridge)
+        # For direct TCP, we need 2 connections
+        # Always allow initialization if we have at least 1 connection
+        if len(client_connections) < 1:
+            print(f"⚠️ Aucun client connecté")
+            return "-2"  # Internal error - no clients connected
         
         # Force initialization regardless of current state
         game_instances['network_game'] = GameManager()
@@ -763,8 +759,8 @@ def process_protocol_message(message, role):
         if not is_valid_move_format(move_notation):
             return "-5"  # Message misunderstood - invalid format
         
-        # Auto-activate game if we have 2 players but game is not active
-        if not network_game_state['game_active'] and len(client_connections) >= 2:
+        # Auto-activate game if we have at least 1 connection (WebSocket bridge or direct TCP)
+        if not network_game_state['game_active'] and len(client_connections) >= 1:
             print(f"🔄 Auto-activation du jeu pour {role} ({player})")
             if 'network_game' not in game_instances:
                 game_instances['network_game'] = GameManager()
@@ -1172,7 +1168,7 @@ def accept_connections():
 
             if len(client_connections) >= 2:
                 print("Max clients reached. Rejecting connection.")
-                send_tcp_message(client_sock, "-2\n") # Server full
+                send_tcp_message(client_sock, "-2") # Server full
                 client_sock.close()
                 continue
 
