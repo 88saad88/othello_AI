@@ -1900,12 +1900,9 @@ class OthelloGame {
                     this.renderBoard();
                     this.updateScores();
                     
-                    // Switch turn
-                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
-                    this.updateValidMoves();
-                    
-                    console.log('[makeNetworkAIMove] Local move applied, now sending to server');
+                    // DON'T switch currentPlayer here - let onOpponentMoveReceived handle turn management
+                    // this.currentPlayer will be managed by the network protocol flow
+                    console.log('[makeNetworkAIMove] Local move applied (no turn switch), now sending to server');
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 } else {
                     console.log('[makeNetworkAIMove] Turn changed while calculating, aborting move');
@@ -1938,11 +1935,7 @@ class OthelloGame {
                         this.renderBoard();
                         this.updateScores();
                         
-                        // Switch turn
-                        this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-                        document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
-                        this.updateValidMoves();
-                        
+                        // DON'T switch currentPlayer here - let onOpponentMoveReceived handle turn management
                         this.networkManager.sendMove(moveStr, playerProtocol);
                     }
                 }
@@ -1978,11 +1971,7 @@ class OthelloGame {
                     this.renderBoard();
                     this.updateScores();
                     
-                    // Switch turn
-                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
-                    this.updateValidMoves();
-                    
+                    // DON'T switch currentPlayer here - let onOpponentMoveReceived handle turn management
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 }
             }
