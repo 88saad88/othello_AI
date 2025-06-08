@@ -640,6 +640,7 @@ def process_protocol_message(message, role):
         try:
             print(f"🔥 [DEBUG] About to make Black's automatic first move")
             # Set current player to Black and get AI move
+            from src.othello_engine import Player
             game.board.current_player = Player.BLACK
             print(f"🔥 [DEBUG] Set current player to BLACK")
             
