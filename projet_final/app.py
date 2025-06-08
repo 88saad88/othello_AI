@@ -494,21 +494,21 @@ def handle_client_connection(client_socket, addr):
                         
                         # First broadcast the move
                         print(f"📡 Diffusion du dernier coup: {move_part}")
-                        broadcast_to_tcp_clients(move_part, exclude_socket=None)
+                        broadcast_to_tcp_clients(move_part, exclude_socket=None, include_bridges=True)
                         
                         # Then broadcast game end
                         game_end_msg = f"2|{winner_code}"
                         print(f"🏁 Fin de partie: {game_end_msg}")
-                        broadcast_to_tcp_clients(game_end_msg)
+                        broadcast_to_tcp_clients(game_end_msg, include_bridges=True)
                         
                     elif response.startswith("1|"):
-                        # This is a move broadcast - for AI vs AI, send to EVERYONE (including sender)
+                        # This is a move broadcast - for AI vs AI, send to EVERYONE (including bridges)
                         print(f"📡 Diffusion du coup à TOUS les clients: {response}")
-                        broadcast_to_tcp_clients(response, exclude_socket=None)  # No exclusion for AI vs AI
+                        broadcast_to_tcp_clients(response, exclude_socket=None, include_bridges=True)  # Include bridges for AI vs AI
                     elif response.startswith("2|"):
                         # This is a game end - send to all clients
                         print(f"🏁 Fin de partie: {response}")
-                        broadcast_to_tcp_clients(response)
+                        broadcast_to_tcp_clients(response, include_bridges=True)
                     else:
                         # Direct response to sender only (errors, etc.)
                         print(f"📤 Réponse à {addr} ({role}): {response}")
@@ -602,8 +602,8 @@ def is_valid_move_format(move):
     row = move[1]
     return (col in 'ABCDEFGH' and row in '12345678')
 
-def broadcast_to_tcp_clients(message, exclude_socket=None):
-    """Broadcast message to all TCP clients except the sender and bridge connections"""
+def broadcast_to_tcp_clients(message, exclude_socket=None, include_bridges=False):
+    """Broadcast message to all TCP clients except the sender and optionally bridge connections"""
     if not message:
         return
     
@@ -625,8 +625,12 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
             peer_addr = sock.getpeername()
             if peer_addr[0] == '127.0.0.1':  # This is a bridge connection
                 bridge_count += 1
-                # Skip broadcasting to bridge connections - they'll get it via WebSocket
-                continue
+                if include_bridges:
+                    # Include bridge connections for IA vs IA mode
+                    recipients.append(sock)
+                else:
+                    # Skip broadcasting to bridge connections - they'll get it via WebSocket
+                    continue
             else:
                 # This is a direct TCP connection
                 recipients.append(sock)
@@ -636,7 +640,7 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
             recipients.append(sock)
             direct_count += 1
     
-    print(f"🔄 Broadcasting to {len(recipients)} direct TCP clients (excluding sender and bridge connections): {message.strip()}")
+        print(f"🔄 Broadcasting to {len(recipients)} direct TCP clients (excluding sender and bridge connections): {message.strip()}")
     print(f"   Total clients: {len(clients_copy)}, Bridge clients: {bridge_count}, Direct clients: {direct_count}")
     
     failed_connections = []
@@ -649,7 +653,11 @@ def broadcast_to_tcp_clients(message, exclude_socket=None):
         try:
             peer_addr = client_socket.getpeername()
             if peer_addr[0] == '127.0.0.1':  # Bridge connection
-                print(f"  ✗ Client {i+1}: EXCLUDED (bridge connection from {peer_addr[0]} - will receive via WebSocket)")
+                if include_bridges:
+                    print(f"  → BRIDGE TCP Client {i+1} ({peer_addr[0]}): {message.strip()}")
+                    send_tcp_message(client_socket, message)
+                else:
+                    print(f"  ✗ Client {i+1}: EXCLUDED (bridge connection from {peer_addr[0]} - will receive via WebSocket)")
             else:  # Direct TCP connection
                 print(f"  → Direct TCP Client {i+1} ({peer_addr[0]}): {message.strip()}")
                 send_tcp_message(client_socket, message)
