@@ -2014,6 +2014,10 @@ class OthelloGame {
         // Save board state for potential rollback
         this.lastBoardState = this.board.map(row => [...row]);
         this.lastCurrentPlayer = this.currentPlayer;
+        
+        this.updateValidMoves();
+        console.log('[makeNetworkAIMove] Updated valid moves, count:', this.validMoves.size);
+
 
         try {
             // Check if AI has any valid moves

@@ -35,7 +35,8 @@ network_game_state = {
     'players': {},  # Will store socket -> role mapping (e.g., {socket: 'P1'})
     'last_moves': {},  # Maps role to last validated move for recovery
     'move_history': [],  # List of all valid moves for recovery
-    'role_counter': 0  # Simple counter for role assignment
+    'role_counter': 0,  # Simple counter for role assignment
+    'consecutive_passes': 0  # Added for new logic
 }
 
 # Anti-duplicate message protection
@@ -713,10 +714,11 @@ def process_protocol_message(message, role):
         if len(client_connections) < 1:
             return "-2"  # No clients
         
-        # SIMPLIFIED initialization
+     # SIMPLIFIED initialization
         network_game_manager = GameManager()
         network_game_state['current_turn'] = 'B'
         network_game_state['game_active'] = True
+        network_game_state['consecutive_passes'] = 0
         network_game_state['last_moves'].clear()
         network_game_state['move_history'].clear()
         
@@ -767,18 +769,21 @@ def process_protocol_message(message, role):
                 print(f"⚠️ {player} a tenté de passer mais a des coups valides")
                 return "-3"
             
-            # Valid pass
+            # Valid pass - switch turns
             network_game_state['current_turn'] = 'W' if player == 'B' else 'B'
             print(f"✅ {player} passe - nouveau tour: {network_game_state['current_turn']}")
             
-            # Check if opponent can play
-            next_enum = EnginePlayer.WHITE if network_game_state['current_turn'] == 'W' else EnginePlayer.BLACK
-            if not network_game_manager.board.get_valid_moves(next_enum):
-                # Game over
+            # Store this pass for potential game-end detection
+            if 'consecutive_passes' not in network_game_state:
+                network_game_state['consecutive_passes'] = 0
+            network_game_state['consecutive_passes'] += 1
+            
+            # If both players passed in a row, game is over
+            if network_game_state['consecutive_passes'] >= 2:
                 network_game_state['game_active'] = False
                 winner = network_game_manager.board.get_winner()
                 winner_code = winner.value if winner else "NONE"
-                print(f"🏁 Fin de jeu après passe - gagnant: {winner_code}")
+                print(f"🏁 Fin de jeu après double passe - gagnant: {winner_code}")
                 return f"2|{winner_code}"
             
             return f"1|NONE|{player}"
@@ -791,24 +796,10 @@ def process_protocol_message(message, role):
             network_game_state['current_turn'] = 'W' if player == 'B' else 'B'
             print(f"✅ Coup {move_notation} réussi - nouveau tour: {network_game_state['current_turn']}")
             
-            # Check game end conditions
-            from src.othello_engine import Player as EnginePlayer
-            next_enum = EnginePlayer.WHITE if network_game_state['current_turn'] == 'W' else EnginePlayer.BLACK
-            current_enum = EnginePlayer.BLACK if player == 'B' else EnginePlayer.WHITE
+            # Reset consecutive passes since a move was made
+            network_game_state['consecutive_passes'] = 0
             
-            if not network_game_manager.board.get_valid_moves(next_enum):
-                if not network_game_manager.board.get_valid_moves(current_enum):
-                    # Game over
-                    network_game_state['game_active'] = False
-                    winner = network_game_manager.board.get_winner()
-                    winner_code = winner.value if winner else "NONE"
-                    print(f"🏁 Fin de jeu - gagnant: {winner_code}")
-                    return f"2|{winner_code}"
-                else:
-                    # Opponent must pass, current player continues
-                    network_game_state['current_turn'] = player
-                    print(f"⏭️ Adversaire passe automatiquement - {player} continue")
-            
+            # Simple success - let the next player decide for themselves if they can move
             return f"1|{move_notation}|{player}"
         else:
             print(f"❌ Coup invalide: {result.get('message', 'Erreur')}")
@@ -839,6 +830,9 @@ def process_protocol_message(message, role):
         else:
             print(f"❌ Jeu pas vraiment terminé")
             return "-5"  # Game not actually over
+   
+    
+    
     
     elif code == 3:  # Resign
         # Player resigns - opponent wins
