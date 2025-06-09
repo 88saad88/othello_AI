@@ -1454,14 +1454,13 @@ class OthelloGame {
                 // In this case, we'll process the move but log the issue
             }
 
-            // Filter out own moves if we successfully determined our role
-            if (myPlayerProtocol && normalizedPlayer === myPlayerProtocol) {
-                console.log(`[Game Event] ✅ FILTERING OWN MOVE: ${move} by ${normalizedPlayer} (My role: ${myPlayerProtocol})`);
-                console.log(`[Game Event] Filter details - NetworkManager role: ${this.networkManager?.role}, isServer: ${this.isServer}, mainMode: ${this.mainMode}`);
-                
-                // Double-check: Log current board state to verify filtering is working correctly
-                console.log(`[Game Event] Board state after filtering own move - occupied cells: ${this.board.flat().filter(cell => cell !== null).length}`);
-                return; // Don't process our own moves
+            // Track if this is our own move for AI triggering logic, but ALWAYS process moves for board sync
+            const isMyOwnMove = myPlayerProtocol && normalizedPlayer === myPlayerProtocol;
+            if (isMyOwnMove) {
+                console.log(`[Game Event] 🔄 PROCESSING OWN MOVE FOR SYNC: ${move} by ${normalizedPlayer} (My role: ${myPlayerProtocol})`);
+                console.log(`[Game Event] Own move details - NetworkManager role: ${this.networkManager?.role}, isServer: ${this.isServer}, mainMode: ${this.mainMode}`);
+            } else {
+                console.log(`[Game Event] 🔄 PROCESSING OPPONENT MOVE: ${move} by ${normalizedPlayer} (My role: ${myPlayerProtocol})`);
             }
 
             // Additional validation: Check if we recently sent this exact move
@@ -1576,8 +1575,9 @@ class OthelloGame {
         }
 
         // AI vs AI logic: If it's our turn and IA mode - TRIGGER AI immediately
-        if (this.gameMode === 'ia-vs-ia' && isMyTurnNow) {
-            console.log(`[IA TRIGGER] Starting AI move - gameMode: ${this.gameMode}, isMyTurnNow: ${isMyTurnNow}, validMoves: ${this.validMoves.size}`);
+        // BUT ONLY for opponent moves (not our own moves echoed back)
+        if (this.gameMode === 'ia-vs-ia' && isMyTurnNow && !isMyOwnMove) {
+            console.log(`[IA TRIGGER] Starting AI move after opponent move - gameMode: ${this.gameMode}, isMyTurnNow: ${isMyTurnNow}, validMoves: ${this.validMoves.size}`);
             
             // Small delay to let UI update
             setTimeout(() => {
@@ -1585,6 +1585,8 @@ class OthelloGame {
                     this.makeNetworkAIMove();
                 }
             }, 500);
+        } else if (isMyOwnMove) {
+            console.log(`[IA TRIGGER] Skipping AI trigger for own move echo - avoiding duplicate AI moves`);
         }
     }
 
@@ -2028,41 +2030,8 @@ class OthelloGame {
                 
                 // Final check it's still our turn right before sending
                 if (this.currentPlayer === localPlayerColor) {
-                    console.log('[makeNetworkAIMove] APPLYING and SENDING C AI MOVE:', moveStr, 'for', this.currentPlayer);
-                    
-                    // Apply the move locally before sending
-                    const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
-                    const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
-                    
-                    // Validate the move before applying
-                    if (this.board[row][col] !== null) {
-                        console.error(`[makeNetworkAIMove] ERROR: Trying to apply move ${moveStr} to already occupied cell! Current: ${this.board[row][col]}`);
-                        console.error(`[makeNetworkAIMove] Board state:`, this.board);
-                        return; // Don't apply invalid move
-                    }
-                    
-                    console.log(`[makeNetworkAIMove] Applying AI move ${moveStr} to empty cell (${row}, ${col})`);
-                    
-                    // Apply move to local board
-                    this.board[row][col] = this.currentPlayer;
-                    
-                    // Get pieces to flip
-                    const flips = this.getPiecesToFlipForColor(row, col, this.currentPlayer);
-                    for (const [flipRow, flipCol] of flips) {
-                        this.board[flipRow][flipCol] = this.currentPlayer;
-                    }
-                    
-                    // Update UI immediately
-                    this.renderBoard();
-                    this.updateScores();
-                    
-                    // Since we're filtering out our own moves in onOpponentMoveReceived, 
-                    // we need to switch turns here when we make our own move
-                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
-                    this.updateValidMoves();
-                    
-                    console.log('[makeNetworkAIMove] Local move applied, turn switched, now sending to server');
+                    console.log('[makeNetworkAIMove] SENDING C AI MOVE:', moveStr, 'for', this.currentPlayer);
+                    console.log('[makeNetworkAIMove] NOT applying locally - will sync when server echoes back');
                     
                     // Track this move as recently sent for filtering
                     const moveKey = `${moveStr}|${playerProtocol}`;
@@ -2083,35 +2052,8 @@ class OthelloGame {
                     const playerProtocol = this.currentPlayer === 'black' ? 'B' : 'W';
                     
                     if (this.currentPlayer === localPlayerColor) {
-                        console.log('[makeNetworkAIMove] APPLYING and SENDING FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
-                        
-                        // Apply the move locally before sending
-                        const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
-                        const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
-                        
-                        // Validate the move before applying
-                        if (this.board[row][col] !== null) {
-                            console.error(`[makeNetworkAIMove] ERROR: Trying to apply fallback move ${moveStr} to already occupied cell! Current: ${this.board[row][col]}`);
-                            return;
-                        }
-                        
-                        // Apply move to local board
-                        this.board[row][col] = this.currentPlayer;
-                        
-                        // Get pieces to flip
-                        const flips = this.getPiecesToFlipForColor(row, col, this.currentPlayer);
-                        for (const [flipRow, flipCol] of flips) {
-                            this.board[flipRow][flipCol] = this.currentPlayer;
-                        }
-                        
-                        // Update UI immediately
-                        this.renderBoard();
-                        this.updateScores();
-                        
-                        // Switch turns since we're filtering out our own moves in onOpponentMoveReceived
-                        this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-                        document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
-                        this.updateValidMoves();
+                        console.log('[makeNetworkAIMove] SENDING FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
+                        console.log('[makeNetworkAIMove] NOT applying locally - will sync when server echoes back');
                         
                         // Track this move as recently sent for filtering
                         const moveKey = `${moveStr}|${playerProtocol}`;
@@ -2133,35 +2075,8 @@ class OthelloGame {
                 
                 const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
                 if (this.currentPlayer === localPlayerColor) {
-                    console.log('[makeNetworkAIMove] APPLYING and SENDING ERROR FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
-                    
-                    // Apply the move locally before sending
-                    const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
-                    const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
-                    
-                    // Validate the move before applying
-                    if (this.board[row][col] !== null) {
-                        console.error(`[makeNetworkAIMove] ERROR: Trying to apply error fallback move ${moveStr} to already occupied cell! Current: ${this.board[row][col]}`);
-                        return;
-                    }
-                    
-                    // Apply move to local board
-                    this.board[row][col] = this.currentPlayer;
-                    
-                    // Get pieces to flip
-                    const flips = this.getPiecesToFlipForColor(row, col, this.currentPlayer);
-                    for (const [flipRow, flipCol] of flips) {
-                        this.board[flipRow][flipCol] = this.currentPlayer;
-                    }
-                    
-                    // Update UI immediately
-                    this.renderBoard();
-                    this.updateScores();
-                    
-                    // Switch turns since we're filtering out our own moves in onOpponentMoveReceived
-                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
-                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
-                    this.updateValidMoves();
+                    console.log('[makeNetworkAIMove] SENDING ERROR FALLBACK MOVE:', moveStr, 'for', this.currentPlayer);
+                    console.log('[makeNetworkAIMove] NOT applying locally - will sync when server echoes back');
                     
                     // Track this move as recently sent for filtering
                     const moveKey = `${moveStr}|${playerProtocol}`;
