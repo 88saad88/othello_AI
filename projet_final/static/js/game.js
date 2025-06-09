@@ -1412,6 +1412,7 @@ class OthelloGame {
     // --- Network Callbacks as class methods ---
     async onOpponentMoveReceived(move, playerWhoMadeTheMoveProtocol) {
         console.log(`[Game Event] Processing move. Move: ${move}, Made by: ${playerWhoMadeTheMoveProtocol}`);
+        console.log(`[Game Event] DEBUG - NetworkManager role: ${this.networkManager?.role}, isServer: ${this.isServer}, mainMode: ${this.mainMode}`);
         this.lastMoveTimestamp = Date.now();
 
         // ROBUST FILTER: Check if this is my own move to prevent double processing
@@ -1956,6 +1957,18 @@ class OthelloGame {
             console.log('[makeNetworkAIMove] Using C AI for network move calculation');
             
             // Appeler l'endpoint Flask pour obtenir une suggestion de son serveur local
+            // Include current board state to ensure AI has the latest state
+            const currentBoardState = [];
+            for (let r = 0; r < 8; r++) {
+                currentBoardState[r] = [];
+                for (let c = 0; c < 8; c++) {
+                    currentBoardState[r][c] = this.board[r][c] || null;
+                }
+            }
+            
+            console.log('[makeNetworkAIMove] Sending current board state to AI endpoint');
+            console.log('[makeNetworkAIMove] Board state being sent:', currentBoardState);
+            
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
@@ -1964,7 +1977,8 @@ class OthelloGame {
                 body: JSON.stringify({
                     difficulty: 'hard',
                     current_player: this.currentPlayer,
-                    game_mode: 'network' // Explicitly ask for a network game AI suggestion
+                    game_mode: 'network',
+                    board_state: currentBoardState // Send current board state
                 }),
             });
             
@@ -2010,6 +2024,8 @@ class OthelloGame {
                     // Track this move as recently sent for filtering
                     const moveKey = `${moveStr}|${playerProtocol}`;
                     this.recentSentMoves.set(moveKey, Date.now());
+                    console.log(`[Move Tracking] Added to recent moves: ${moveKey} at ${Date.now()}`);
+                    console.log(`[Move Tracking] Recent moves map size: ${this.recentSentMoves.size}`);
                     
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 } else {

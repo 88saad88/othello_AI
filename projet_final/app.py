@@ -131,15 +131,37 @@ def get_ai_suggestion():
     game_for_ai = None
 
     if game_mode == 'network':
-        # For network games, ALWAYS use the same game instance that the server uses for validation
-        game_for_ai = game_instances.get('network_game')
-        if not game_for_ai:
-            # If no network game exists, create one
-            game_for_ai = GameManager()
-            game_instances['network_game'] = game_for_ai
-        
-        # Ensure the current player in the game manager is correctly set for the AI call
-        game_for_ai.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
+        # For network games, use the provided board state if available, otherwise fall back to server instance
+        if board_state:
+            # Use the provided board state from the client (most up-to-date)
+            temp_game = GameManager()
+            temp_game.board = OthelloBoard()
+            
+            # Convert board state
+            for r in range(8):
+                for c in range(8):
+                    if board_state[r][c] == 'black':
+                        temp_game.board.board[r][c] = Player.BLACK
+                    elif board_state[r][c] == 'white':
+                        temp_game.board.board[r][c] = Player.WHITE
+                    else:
+                        temp_game.board.board[r][c] = None
+            
+            # Set current player
+            temp_game.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
+            game_for_ai = temp_game
+            print(f"🔄 Using provided board state from client for network AI")
+        else:
+            # Fall back to server's game instance
+            game_for_ai = game_instances.get('network_game')
+            if not game_for_ai:
+                # If no network game exists, create one
+                game_for_ai = GameManager()
+                game_instances['network_game'] = game_for_ai
+            
+            # Ensure the current player in the game manager is correctly set for the AI call
+            game_for_ai.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
+            print(f"🔄 Using server's game instance for network AI")
     elif board_state:
         # For solo games with a provided board state (e.g., analysis tools)
         temp_game = GameManager()
