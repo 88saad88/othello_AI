@@ -1137,6 +1137,10 @@ static UltimateMove ultimate_find_best_move(const UltimateBitBoard* board, Piece
     int move_count = ultimate_get_moves(board, player, moves);
     
     if (move_count == 0) {
+        printf("🚨 IA WARNING: Aucun coup possible pour le joueur %s (empty=%d)\n", 
+               (player == BLACK) ? "BLACK" : "WHITE", board->empty_count);
+        printf("🚨 Board state: black=%llu white=%llu\n", 
+               (unsigned long long)board->black_pieces, (unsigned long long)board->white_pieces);
         return (UltimateMove){255, -INFINITY_SCORE, 0, 0};
     }
     
@@ -1330,6 +1334,7 @@ static PyObject* py_get_best_move(PyObject* self, PyObject* args) {
     UltimateMove best_move = ultimate_find_best_move(&board, player);
     
     if (best_move.pos == 255) {
+        printf("🚨 IA PYTHON: Retourne (-1,-1) car aucun coup possible\n");
         return Py_BuildValue("(ii)", -1, -1);
     }
     
