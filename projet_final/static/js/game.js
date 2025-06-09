@@ -1922,6 +1922,7 @@ class OthelloGame {
             console.log('[makeNetworkAIMove] Using C AI for network move calculation');
             
             // Appeler l'endpoint Flask pour obtenir une suggestion de son serveur local
+            // 🔧 ENVOYER LE BOARD STATE ACTUEL pour éviter la désynchronisation
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
@@ -1930,7 +1931,8 @@ class OthelloGame {
                 body: JSON.stringify({
                     difficulty: 'hard',
                     current_player: this.currentPlayer,
-                    game_mode: 'network' // Explicitly ask for a network game AI suggestion
+                    board_state: this.board, // ✅ Envoyer le board state actuel
+                    game_mode: 'solo' // ✅ Utiliser mode solo pour forcer l'usage du board_state
                 }),
             });
             
@@ -1974,7 +1976,8 @@ class OthelloGame {
                 }
             } else {
                 console.warn('[makeNetworkAIMove] C AI failed, falling back to random move');
-                // Fallback vers random move en cas d'erreur
+                // Fallback vers random move basé sur le board state ACTUEL
+                this.updateValidMoves(); // ✅ Recalculer les coups valides sur le board actuel
                 const move = this.getRandomMove();
                 if (move) {
                     const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
@@ -2008,8 +2011,9 @@ class OthelloGame {
         } catch (error) {
             console.error('[makeNetworkAIMove] Error during C AI calculation:', error);
             
-            // Fallback vers random move en cas d'erreur
+            // Fallback vers random move en cas d'erreur basé sur le board state ACTUEL
             console.log('[makeNetworkAIMove] Using random move fallback due to error');
+            this.updateValidMoves(); // ✅ Recalculer les coups valides sur le board actuel
             const move = this.getRandomMove();
             if (move) {
                 const moveStr = String.fromCharCode(65 + move.col) + (move.row + 1).toString();
