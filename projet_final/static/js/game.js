@@ -1464,14 +1464,17 @@ class OthelloGame {
             }
 
             // Additional validation: Check if we recently sent this exact move
+            // BUT ONLY if it's our own move (don't filter opponent moves)
             const recentMoveKey = `${move}|${normalizedPlayer}`;
             const now = Date.now();
-            if (this.recentSentMoves && this.recentSentMoves.has(recentMoveKey)) {
+            if (isMyOwnMove && this.recentSentMoves && this.recentSentMoves.has(recentMoveKey)) {
                 const sentTime = this.recentSentMoves.get(recentMoveKey);
                 if (now - sentTime < 5000) { // 5 second window
-                    console.log(`[Game Event] ✅ FILTERING RECENTLY SENT MOVE: ${move} by ${normalizedPlayer} (sent ${now - sentTime}ms ago)`);
+                    console.log(`[Game Event] ✅ FILTERING RECENTLY SENT OWN MOVE: ${move} by ${normalizedPlayer} (sent ${now - sentTime}ms ago)`);
                     return;
                 }
+            } else if (!isMyOwnMove) {
+                console.log(`[Game Event] ✅ NOT FILTERING OPPONENT MOVE: ${move} by ${normalizedPlayer}`);
             }
 
             // Cleanup old entries from recentSentMoves to prevent memory leaks
@@ -1576,17 +1579,35 @@ class OthelloGame {
 
         // AI vs AI logic: If it's our turn and IA mode - TRIGGER AI immediately
         // BUT ONLY for opponent moves (not our own moves echoed back)
+        console.log(`[IA TRIGGER DEBUG] Conditions check:`);
+        console.log(`  - gameMode: ${this.gameMode} (need: ia-vs-ia)`);
+        console.log(`  - isMyTurnNow: ${isMyTurnNow} (need: true)`);
+        console.log(`  - isMyOwnMove: ${isMyOwnMove} (need: false)`);
+        console.log(`  - validMoves: ${this.validMoves.size}`);
+        
         if (this.gameMode === 'ia-vs-ia' && isMyTurnNow && !isMyOwnMove) {
-            console.log(`[IA TRIGGER] Starting AI move after opponent move - gameMode: ${this.gameMode}, isMyTurnNow: ${isMyTurnNow}, validMoves: ${this.validMoves.size}`);
+            console.log(`[IA TRIGGER] ✅ TRIGGERING AI move after opponent move`);
             
             // Small delay to let UI update
             setTimeout(() => {
+                console.log(`[IA TRIGGER] Timeout executing - Final check before AI move`);
+                console.log(`  - gameMode: ${this.gameMode}`);
+                console.log(`  - currentPlayer: ${this.currentPlayer}`);
+                console.log(`  - myPlayerColor: ${myPlayerColor}`);
+                console.log(`  - match: ${this.currentPlayer === myPlayerColor}`);
+                
                 if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === myPlayerColor) {
+                    console.log(`[IA TRIGGER] 🚀 CALLING makeNetworkAIMove()`);
                     this.makeNetworkAIMove();
+                } else {
+                    console.log(`[IA TRIGGER] ❌ Final check failed - not calling AI`);
                 }
             }, 500);
-        } else if (isMyOwnMove) {
-            console.log(`[IA TRIGGER] Skipping AI trigger for own move echo - avoiding duplicate AI moves`);
+        } else {
+            console.log(`[IA TRIGGER] ❌ NOT triggering AI:`);
+            if (this.gameMode !== 'ia-vs-ia') console.log(`  - Wrong game mode: ${this.gameMode}`);
+            if (!isMyTurnNow) console.log(`  - Not my turn: ${isMyTurnNow}`);
+            if (isMyOwnMove) console.log(`  - Own move echo: ${isMyOwnMove}`);
         }
     }
 
