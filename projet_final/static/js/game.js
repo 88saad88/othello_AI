@@ -1788,6 +1788,23 @@ class OthelloGame {
             }
             
             console.log('Server started with game mode:', this.gameMode);
+            
+            // 🚀 Listen for game initialization signal from Flask (via WebSocket)
+            this.networkManager.wsSocket.on('game_initialized', (data) => {
+                console.log('🎯 [GAME INITIALIZED] Received signal from Flask:', data);
+                if (this.gameMode === 'ia-vs-ia') {
+                    console.log('🚀 [GAME INITIALIZED] Starting first AI move as Browser Server (P1/Black)');
+                    this.gameStatusMessageElement.textContent = "Game initialized - Server (P1/Black AI) starting...";
+                    
+                    setTimeout(() => {
+                        if (this.currentPlayer === 'black' && this.gameMode === 'ia-vs-ia') {
+                            this.makeNetworkAIMove();
+                        }
+                    }, 500);
+                } else {
+                    this.gameStatusMessageElement.textContent = "Game initialized - Your turn to play!";
+                }
+            });
         }).catch(error => {
             console.error("Failed to start as server:", error);
             this.gameStatusMessageElement.textContent = "Failed to start as server. Please try again.";

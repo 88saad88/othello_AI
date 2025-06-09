@@ -714,8 +714,15 @@ def process_protocol_message(message, role):
         network_game_state['last_moves'].clear()
         network_game_state['move_history'].clear()
         
-        print(f"✅ Jeu initialisé - En attente du premier coup de P1 (Black)")
-        return None  # No response for initialization - just wait for first move
+        print(f"✅ Jeu initialisé par {role}")
+        
+        # 🚀 TCP Client (P2) a envoyé init - forward au Browser Server local via WebSocket
+        if role == 'P2':  # TCP Client sent init to TCP Server
+            print("🎯 TCP Client a envoyé init - signaling Browser Server local via WebSocket")
+            # Signal the local Browser Server to start playing via WebSocket
+            socketio.emit('game_initialized', {'message': 'Game initialized by TCP client, you can start playing'})
+        
+        return None  # No response for initialization
     
     elif code == 1:  # Play move - SIMPLIFIED
         if len(parts) != 3:
