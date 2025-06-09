@@ -21,6 +21,9 @@ class OthelloGame {
         // AI move synchronization lock to prevent duplicate moves
         this.isCalculatingAIMove = false;
         
+        // Track recently sent moves to prevent processing our own moves as opponent moves
+        this.recentSentMoves = new Map(); // Format: "move|player" -> timestamp
+        
         // Get references to status elements
         this.playerRoleElement = document.getElementById('player-role');
         this.gameStatusMessageElement = document.getElementById('game-status-message');
@@ -1041,6 +1044,7 @@ class OthelloGame {
         this.isAIThinking = false;
         this.isNetworkAIThinking = false;
         this.isCalculatingAIMove = false; // Reset AI calculation lock
+        this.recentSentMoves.clear(); // Clear recent moves tracking
         this.clearNetworkAITimeout();
         this.clearOpponentMonitoring();
         this.lastMoveTimestamp = null;
@@ -1410,10 +1414,83 @@ class OthelloGame {
         console.log(`[Game Event] Processing move. Move: ${move}, Made by: ${playerWhoMadeTheMoveProtocol}`);
         this.lastMoveTimestamp = Date.now();
 
+        // ROBUST FILTER: Check if this is my own move to prevent double processing
+        try {
+            // Validate input parameters
+            if (!move || !playerWhoMadeTheMoveProtocol) {
+                console.error('[Game Event] Invalid move data received:', { move, playerWhoMadeTheMoveProtocol });
+                return;
+            }
+
+            // Ensure playerWhoMadeTheMoveProtocol is normalized
+            const normalizedPlayer = playerWhoMadeTheMoveProtocol.toUpperCase().trim();
+            if (normalizedPlayer !== 'B' && normalizedPlayer !== 'W') {
+                console.error('[Game Event] Invalid player protocol:', playerWhoMadeTheMoveProtocol);
+                return;
+            }
+
+            // Robust role validation with multiple fallbacks
+            let myPlayerProtocol = null;
+            
+            // Primary method: Use networkManager role
+            if (this.networkManager && this.networkManager.role) {
+                myPlayerProtocol = this.networkManager.role === 'P1' ? 'B' : 'W';
+                console.log(`[Game Event] Role determined from networkManager: ${this.networkManager.role} -> ${myPlayerProtocol}`);
+            }
+            // Fallback 1: Use isServer flag
+            else if (this.hasOwnProperty('isServer')) {
+                myPlayerProtocol = this.isServer ? 'B' : 'W';
+                console.log(`[Game Event] Role determined from isServer flag: ${this.isServer} -> ${myPlayerProtocol}`);
+            }
+            // Fallback 2: Check if we're in server mode based on main mode
+            else if (this.mainMode === 'online') {
+                // If we can't determine role, assume we're the client (more common case)
+                myPlayerProtocol = 'W';
+                console.warn('[Game Event] Could not determine role, defaulting to client (White)');
+            }
+            else {
+                console.error('[Game Event] Could not determine player role, cannot filter own moves');
+                // In this case, we'll process the move but log the issue
+            }
+
+            // Filter out own moves if we successfully determined our role
+            if (myPlayerProtocol && normalizedPlayer === myPlayerProtocol) {
+                console.log(`[Game Event] ✅ FILTERING OWN MOVE: ${move} by ${normalizedPlayer} (My role: ${myPlayerProtocol})`);
+                console.log(`[Game Event] Filter details - NetworkManager role: ${this.networkManager?.role}, isServer: ${this.isServer}, mainMode: ${this.mainMode}`);
+                return; // Don't process our own moves
+            }
+
+            // Additional validation: Check if we recently sent this exact move
+            const recentMoveKey = `${move}|${normalizedPlayer}`;
+            const now = Date.now();
+            if (this.recentSentMoves && this.recentSentMoves.has(recentMoveKey)) {
+                const sentTime = this.recentSentMoves.get(recentMoveKey);
+                if (now - sentTime < 5000) { // 5 second window
+                    console.log(`[Game Event] ✅ FILTERING RECENTLY SENT MOVE: ${move} by ${normalizedPlayer} (sent ${now - sentTime}ms ago)`);
+                    return;
+                }
+            }
+
+            // Cleanup old entries from recentSentMoves to prevent memory leaks
+            if (this.recentSentMoves) {
+                for (const [key, timestamp] of this.recentSentMoves.entries()) {
+                    if (now - timestamp > 10000) { // Remove entries older than 10 seconds
+                        this.recentSentMoves.delete(key);
+                    }
+                }
+            }
+
+            console.log(`[Game Event] ✅ PROCESSING OPPONENT MOVE: ${move} by ${normalizedPlayer} (My role: ${myPlayerProtocol || 'unknown'})`);
+            
+        } catch (error) {
+            console.error('[Game Event] Error in move filtering logic:', error);
+            // Continue processing the move if filtering fails (fail-safe approach)
+        }
+
         const moveColor = playerWhoMadeTheMoveProtocol === 'B' ? 'black' : 'white';
         const moveColorDisplay = playerWhoMadeTheMoveProtocol === 'B' ? 'Black' : 'White';
         
-        console.log(`[Game Event] ${moveColorDisplay} move received: ${move}`);
+        console.log(`[Game Event] ${moveColorDisplay} OPPONENT move received: ${move}`);
 
         if (move === 'NONE') {
             // Player passed - just update display
@@ -1922,9 +1999,18 @@ class OthelloGame {
                     this.renderBoard();
                     this.updateScores();
                     
-                    // DON'T switch currentPlayer here - let onOpponentMoveReceived handle turn management
-                    // this.currentPlayer will be managed by the network protocol flow
-                    console.log('[makeNetworkAIMove] Local move applied (no turn switch), now sending to server');
+                    // Since we're filtering out our own moves in onOpponentMoveReceived, 
+                    // we need to switch turns here when we make our own move
+                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+                    this.updateValidMoves();
+                    
+                    console.log('[makeNetworkAIMove] Local move applied, turn switched, now sending to server');
+                    
+                    // Track this move as recently sent for filtering
+                    const moveKey = `${moveStr}|${playerProtocol}`;
+                    this.recentSentMoves.set(moveKey, Date.now());
+                    
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 } else {
                     console.log('[makeNetworkAIMove] Turn changed while calculating, aborting move');
@@ -1957,7 +2043,15 @@ class OthelloGame {
                         this.renderBoard();
                         this.updateScores();
                         
-                        // DON'T switch currentPlayer here - let onOpponentMoveReceived handle turn management
+                        // Switch turns since we're filtering out our own moves in onOpponentMoveReceived
+                        this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+                        document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+                        this.updateValidMoves();
+                        
+                        // Track this move as recently sent for filtering
+                        const moveKey = `${moveStr}|${playerProtocol}`;
+                        this.recentSentMoves.set(moveKey, Date.now());
+                        
                         this.networkManager.sendMove(moveStr, playerProtocol);
                     }
                 }
@@ -1993,7 +2087,15 @@ class OthelloGame {
                     this.renderBoard();
                     this.updateScores();
                     
-                    // DON'T switch currentPlayer here - let onOpponentMoveReceived handle turn management
+                    // Switch turns since we're filtering out our own moves in onOpponentMoveReceived
+                    this.currentPlayer = this.currentPlayer === 'black' ? 'white' : 'black';
+                    document.getElementById('current-player').textContent = this.currentPlayer === 'black' ? 'Black' : 'White';
+                    this.updateValidMoves();
+                    
+                    // Track this move as recently sent for filtering
+                    const moveKey = `${moveStr}|${playerProtocol}`;
+                    this.recentSentMoves.set(moveKey, Date.now());
+                    
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 }
             }
