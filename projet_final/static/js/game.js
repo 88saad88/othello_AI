@@ -950,8 +950,14 @@ class OthelloGame {
         }
         this.gameEnded = true;
         
+        // 🔧 FORCER la mise à jour de l'affichage avant le calcul final
+        this.renderBoard();
+        this.updateScores();
+        
         const blackCount = this.countPieces('black');
         const whiteCount = this.countPieces('white');
+        
+        console.log(`[showGameOver] Final count - Black: ${blackCount}, White: ${whiteCount}`);
         let message = '';
         
         if (blackCount > whiteCount) {
@@ -1467,6 +1473,14 @@ class OthelloGame {
     // --- Network Callbacks as class methods ---
     async onOpponentMoveReceived(move, playerWhoMadeTheMoveProtocol) {
         console.log(`[Game Event] Processing move. Move: ${move}, Made by: ${playerWhoMadeTheMoveProtocol}`);
+        
+        // ✅ PROTECTION : Ne pas traiter ses propres coups
+        const myProtocolColor = this.networkManager.role === 'P1' ? 'B' : 'W';
+        if (playerWhoMadeTheMoveProtocol === myProtocolColor) {
+            console.log(`[Game Event] IGNORING own move: ${move} by ${playerWhoMadeTheMoveProtocol} (I am ${myProtocolColor})`);
+            return; // Ignorer ses propres coups
+        }
+        
         this.lastMoveTimestamp = Date.now();
 
         const moveColor = playerWhoMadeTheMoveProtocol === 'B' ? 'black' : 'white';
@@ -1611,7 +1625,24 @@ class OthelloGame {
     onOpponentClaimedTimeout() {
         console.log('[Network Callback] onOpponentClaimedTimeout');
         this.networkManager.log('Opponent claimed timeout (4)', 'info');
-        this.gameStatusMessageElement.textContent = "Opponent claimed timeout. Waiting for server/opponent response...";
+        this.gameStatusMessageElement.textContent = "Opponent claimed timeout. Retrying move...";
+        
+        // 🚀 TIMEOUT : Relancer l'IA si c'est notre tour
+        if (this.gameMode === 'ia-vs-ia') {
+            const localPlayerColor = this.networkManager.role === 'P1' ? 'black' : 'white';
+            if (this.currentPlayer === localPlayerColor && this.validMoves.size > 0) {
+                console.log('[onOpponentClaimedTimeout] Retrying AI move after timeout...');
+                
+                // Débloquer l'IA au cas où elle serait bloquée
+                this.isCalculatingAIMove = false;
+                
+                setTimeout(() => {
+                    if (this.gameMode === 'ia-vs-ia' && this.currentPlayer === localPlayerColor) {
+                        this.makeNetworkAIMove();
+                    }
+                }, 1000); // 1 seconde de délai avant de relancer
+            }
+        }
     }
 
     onOK() {
