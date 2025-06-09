@@ -131,9 +131,13 @@ def get_ai_suggestion():
     game_for_ai = None
 
     if game_mode == 'network':
-        # For network games, ALWAYS use the server's authoritative game instance
-        global network_game_manager
-        game_for_ai = network_game_manager
+        # For network games, ALWAYS use the same game instance that the server uses for validation
+        game_for_ai = game_instances.get('network_game')
+        if not game_for_ai:
+            # If no network game exists, create one
+            game_for_ai = GameManager()
+            game_instances['network_game'] = game_for_ai
+        
         # Ensure the current player in the game manager is correctly set for the AI call
         game_for_ai.board.current_player = Player.BLACK if current_player == 'black' else Player.WHITE
     elif board_state:
@@ -175,6 +179,24 @@ def get_ai_suggestion():
     player_enum = Player.BLACK if current_player == 'black' else Player.WHITE
     
     print(f"🚀 IA C calculation - Player requested: {current_player}")
+    print(f"🔍 Board state for AI - Empty cells: {sum(row.count(None) for row in game_for_ai.board.board)}")
+    
+    # Debug: Show current board state
+    board_debug = []
+    for r in range(8):
+        row_debug = []
+        for c in range(8):
+            cell = game_for_ai.board.board[r][c]
+            if cell == Player.BLACK:
+                row_debug.append('B')
+            elif cell == Player.WHITE:
+                row_debug.append('W')
+            else:
+                row_debug.append('.')
+        board_debug.append(''.join(row_debug))
+    print(f"🔍 Current board state:")
+    for i, row in enumerate(board_debug):
+        print(f"  Row {i+1}: {row}")
     
     move = ai_player.get_move(game_for_ai.board, player_enum)
     
@@ -523,12 +545,11 @@ def handle_client_connection(client_socket, addr):
                         broadcast_to_tcp_clients(game_end_msg, include_bridges=True)
                         
                     elif response.startswith("1|"):
-                        # Special case: automatic Black move from init (code 0) - exclude P1 (Black player), not initiator
+                        # Special case: automatic Black move from init (code 0) - broadcast to ALL clients including P1
                         if response.endswith("|B") and message.strip() == "0":
-                            # This is the automatic first Black move from init - exclude P1 (Black), not the initiator
-                            p1_socket = get_socket_for_role("P1")
-                            print(f"📡 Diffusion du coup automatique Black aux adversaires (excluant P1): {response}")
-                            broadcast_to_tcp_clients(response, exclude_socket=p1_socket, include_bridges=True)
+                            # This is the automatic first Black move from init - send to ALL clients so they can sync their board state
+                            print(f"📡 Diffusion du coup automatique Black à TOUS les clients: {response}")
+                            broadcast_to_tcp_clients(response, include_bridges=True)
                         else:
                             # Normal move - exclude sender role (standard protocol)
                             sender_socket = get_socket_for_role(role)

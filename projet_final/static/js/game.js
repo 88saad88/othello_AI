@@ -1537,6 +1537,10 @@ class OthelloGame {
         console.log('[Network Callback] onOpponentClaimedTimeout');
         this.networkManager.log('Opponent claimed timeout (4)', 'info');
         this.gameStatusMessageElement.textContent = "Opponent claimed timeout. Waiting for server/opponent response...";
+        
+        // Stop any ongoing AI calculations to prevent further moves
+        this.isCalculatingAIMove = false;
+        console.log('[onOpponentClaimedTimeout] Stopped AI calculations due to timeout');
     }
 
     onOK() {
@@ -1845,6 +1849,12 @@ class OthelloGame {
         // Check if AI move calculation is already in progress
         if (this.isCalculatingAIMove) {
             console.log('[makeNetworkAIMove] AI move calculation already in progress, skipping to prevent duplicate moves');
+            return;
+        }
+        
+        // Additional check: verify connection is still healthy
+        if (!this.networkManager.isConnected || !this.networkManager.wsSocket) {
+            console.log('[makeNetworkAIMove] Network connection is not healthy, aborting AI move');
             return;
         }
         
