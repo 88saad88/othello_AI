@@ -510,12 +510,10 @@ def handle_client_connection(client_socket, addr):
                     
                     elif response.startswith("1|"):
                         # Move broadcast - send to ALL OTHER clients
-                        print(f"📡 Diffusion coup: {response}")
                         simple_broadcast(response, exclude_role=role)
                     
                     elif response.startswith("2|"):
                         # Game end - send to ALL clients
-                        print(f"🏁 Fin de partie: {response}")
                         simple_broadcast(response)
                     
                     elif response == "-1":

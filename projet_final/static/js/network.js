@@ -357,6 +357,10 @@ class NetworkManager {
             case 'timeout':
                 protocolMessage = '4';
                 break;
+            case 'ok':
+                protocolMessage = '-1';
+                console.log('🔥 [NetworkManager] Converting ok to protocol message: -1');
+                break;
             default:
                 this.log(`Unknown message type: ${message.type}`, 'error');
                 return;

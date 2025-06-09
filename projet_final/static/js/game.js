@@ -16,6 +16,8 @@ class OthelloGame {
         this.setupNetworkHandlers();
         this.isServer = false;
         this.gameEnded = false;
+        this.gameEndedByOpponent = false; // ✅ Flag pour éviter la boucle de messages de fin
+        this.gameEndedByUs = false; // ✅ Flag pour savoir si on a envoyé le message de fin
         this.lastMoveTimestamp = null;
         
         // AI move synchronization lock to prevent duplicate moves
@@ -941,6 +943,13 @@ class OthelloGame {
     }
 
     showGameOver() {
+        // ✅ Empêcher les appels multiples (protection anti-doublon)
+        if (this.gameEnded) {
+            console.log('[showGameOver] Game already ended, ignoring duplicate call');
+            return;
+        }
+        this.gameEnded = true;
+        
         const blackCount = this.countPieces('black');
         const whiteCount = this.countPieces('white');
         let message = '';
@@ -955,6 +964,18 @@ class OthelloGame {
         
         // Afficher le message de fin de partie
         this.gameStatusMessageElement.textContent = message;
+        
+        // 🚀 ENVOYER LE MESSAGE DE FIN AU RÉSEAU si en mode online
+        // MAIS seulement si on n'a pas déjà reçu un message de fin (éviter la boucle)
+        if (this.mainMode === 'online' && this.networkManager && this.networkManager.isConnected && !this.gameEndedByOpponent) {
+            console.log('[showGameOver] Sending game end message to network');
+            const winner = blackCount > whiteCount ? 'B' : 
+                          whiteCount > blackCount ? 'W' : 'NONE';
+            this.networkManager.sendGameEnd(winner);
+            
+            // Marquer qu'on a envoyé le message de fin pour éviter de le renvoyer
+            this.gameEndedByUs = true;
+        }
         
         // Désactiver le plateau
         const board = document.getElementById('game-board');
@@ -1045,6 +1066,8 @@ class OthelloGame {
         this.clearOpponentMonitoring();
         this.lastMoveTimestamp = null;
         this.gameEnded = false;
+        this.gameEndedByOpponent = false; // ✅ Reset flags de fin de partie
+        this.gameEndedByUs = false; // ✅ Reset flags de fin de partie
         this.hasSentMove = false; // Remettre le flag à false
         
         // Reset all state
@@ -1504,12 +1527,14 @@ class OthelloGame {
             this.gameStatusMessageElement.textContent = `Waiting for ${this.currentPlayer.toUpperCase()}...`;
         }
         
-        // Check for game over
-        if (this.checkGameOver()) {
-            console.log('[onOpponentMoveReceived] Game Over detected.');
-            this.showGameOver();
-            return; 
-        }
+        // Check for game over AVEC DÉLAI pour éviter d'envoyer trop vite
+        setTimeout(() => {
+            if (this.checkGameOver()) {
+                console.log('[onOpponentMoveReceived] Game Over detected (after delay).');
+                this.showGameOver();
+                return; 
+            }
+        }, 100); // ✅ Petit délai pour laisser le temps à l'adversaire de traiter
 
         // AI vs AI logic: If it's our turn and IA mode - TRIGGER AI immediately
         if (this.gameMode === 'ia-vs-ia' && isMyTurnNow) {
@@ -1527,8 +1552,15 @@ class OthelloGame {
     onGameEnded(winner) {
         console.log('[Network Callback] onGameEnded - Final game state processing', winner);
         
-        // Marquer la partie comme terminée
+        // Marquer la partie comme terminée par l'adversaire
         this.gameEnded = true;
+        this.gameEndedByOpponent = true; // ✅ Éviter la boucle dans showGameOver
+        
+        // 🚀 PROTOCOLE : Envoyer "-1" pour confirmer la réception du message de fin
+        if (this.networkManager && this.networkManager.isConnected) {
+            console.log('[onGameEnded] Sending -1 confirmation for game end');
+            this.networkManager.sendOK(); // Send -1 acknowledgment
+        }
         
         // Nettoyer tous les timers et états liés à l'IA
         this.clearNetworkAITimeout();
@@ -1553,10 +1585,17 @@ class OthelloGame {
             else if (winner === 'ABORTED') message += 'Game aborted.';
             else message += `Unknown outcome: ${winner}`;
             this.gameStatusMessageElement.textContent = message;
-            this.showGameOver();
+            
+            // Don't call showGameOver() again here since onGameEnded means the game was ended remotely
+            // Just update UI and disconnect after a delay
+            setTimeout(() => {
+                if (this.networkManager) {
+                    this.networkManager.disconnect();
+                }
+            }, 2000); // Disconnect after 2 seconds to let user see the result
+            
         }, 500); // Increased delay to ensure final move is visible
         
-        this.networkManager.isConnected = false;
         if (this.playerRoleElement) { this.playerRoleElement.textContent = ''; }
         this.initGameButton.style.display = 'none';
         const boardElement = document.getElementById('game-board');
