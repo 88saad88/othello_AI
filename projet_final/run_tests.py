@@ -37,7 +37,7 @@ def print_menu():
     print("0️⃣  QUITTER")
     print()
 
-def check_server_running(host='192.168.1.171', port=4321):
+def check_server_running(host='192.168.1.115', port=4321):
     """Vérifier si le serveur tourne"""
     import socket
     try:
@@ -66,7 +66,7 @@ def run_test_client(mode=0):
         return False
     
     try:
-        cmd = [sys.executable, "test_client.py", "192.168.1.171", "4321", str(mode)]
+        cmd = [sys.executable, "test_client.py", "192.168.1.115", "4321", str(mode)]
         result = subprocess.run(cmd, check=False)
         return result.returncode == 0
     except FileNotFoundError:
@@ -87,7 +87,7 @@ def run_manual_client():
     print("-" * 50)
     
     try:
-        cmd = [sys.executable, "test_manual.py", "192.168.1.171", "4321"]
+        cmd = [sys.executable, "test_manual.py", "192.168.1.115", "4321"]
         subprocess.run(cmd, check=False)
         return True
     except FileNotFoundError:

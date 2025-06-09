@@ -397,6 +397,51 @@ button:active {
     display: none;
 }
 
+/* Voice recognition button styles */
+#voice-btn {
+    transition: all 0.3s ease;
+}
+
+#voice-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+#voice-btn.listening {
+    background-color: #ff4444 !important;
+    color: white !important;
+    animation: pulse-voice 1.5s infinite;
+}
+
+#stop-voice-btn {
+    background-color: #ff6b6b;
+    color: white;
+    display: none;
+}
+
+#stop-voice-btn:hover {
+    background-color: #ff5252;
+}
+
+@keyframes pulse-voice {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.05); }
+    100% { transform: scale(1); }
+}
+
+/* Voice status indicator */
+.voice-status {
+    display: inline-block;
+    margin-left: 0.5rem;
+    font-size: 0.9rem;
+    color: #666;
+}
+
+.voice-status.listening {
+    color: #ff4444;
+    font-weight: bold;
+}
+
 .game-modes {
     display: flex;
     justify-content: center;

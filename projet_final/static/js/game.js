@@ -23,6 +23,11 @@ class OthelloGame {
         // AI move synchronization lock to prevent duplicate moves
         this.isCalculatingAIMove = false;
         
+        // Voice recognition properties
+        this.voiceEnabled = false;
+        this.isListening = false;
+        this.voiceLanguage = 'en-US'; // Default language
+        
         // Get references to status elements
         this.playerRoleElement = document.getElementById('player-role');
         this.gameStatusMessageElement = document.getElementById('game-status-message');
@@ -59,7 +64,11 @@ class OthelloGame {
         // Créer des pools de sons pour permettre la lecture simultanée
         this.soundPools = {
             place: Array(3).fill().map(() => new Audio('/static/sounds/place.mp3')),
-            gameOver: [new Audio('/static/sounds/game-over.mp3')]
+            flip: Array(2).fill().map(() => new Audio('/static/sounds/place.mp3')), // Utilise le même son pour l'instant
+            gameOver: [new Audio('/static/sounds/game-over.mp3')],
+            victory: [new Audio('/static/sounds/game-over.mp3')], // Utilise le même son pour l'instant
+            tick: [new Audio('/static/sounds/place.mp3')], // Son de horloge/timer
+            notification: [new Audio('/static/sounds/place.mp3')] // Notification générale
         };
         
         // Précharger tous les sons
@@ -202,6 +211,21 @@ class OthelloGame {
         if (muteBtn) {
             muteBtn.addEventListener('click', () => this.toggleSound());
         }
+
+        // Voice recognition buttons
+        const voiceBtn = document.getElementById('voice-btn');
+        const stopVoiceBtn = document.getElementById('stop-voice-btn');
+        
+        if (voiceBtn) {
+            voiceBtn.addEventListener('click', () => this.startVoiceRecognition());
+        }
+        
+        if (stopVoiceBtn) {
+            stopVoiceBtn.addEventListener('click', () => this.stopVoiceRecognition());
+        }
+        
+        // Check voice recognition availability on startup
+        this.checkVoiceAvailability();
     }
 
     setMainMode(mode) {
@@ -622,7 +646,10 @@ class OthelloGame {
                 const flipPiece = flipCell.querySelector('.piece');
                 if (flipPiece) {
                     flipPiece.classList.add('flipping');
-                    this.playSound('flip');
+                    // Jouer le son de retournement après un petit délai
+                    if (this.soundEnabled) {
+                        setTimeout(() => this.playSound('flip'), 150);
+                    }
 
                     await new Promise(resolve => {
                         setTimeout(() => {
@@ -1007,9 +1034,18 @@ class OthelloGame {
         document.getElementById('black-score').textContent = blackCount;
         document.getElementById('white-score').textContent = whiteCount;
         
-        // Jouer le son de fin de partie
+        // Jouer le son de fin de partie avec victoire/défaite
         if (this.soundEnabled) {
-            this.playSound('gameOver');
+            // Déterminer si c'est une victoire ou défaite pour le joueur
+            const playerColor = this.networkManager?.role === 'P1' ? 'black' : 'white';
+            const isPlayerWin = (blackCount > whiteCount && playerColor === 'black') || 
+                               (whiteCount > blackCount && playerColor === 'white');
+            
+            if (this.mainMode === 'online' && isPlayerWin) {
+                this.playSound('victory');
+            } else {
+                this.playSound('gameOver');
+            }
         }
     }
 
@@ -2161,6 +2197,150 @@ class OthelloGame {
             btn.disabled = false;
             btn.style.opacity = '1';
         });
+    }
+
+    // ===== VOICE RECOGNITION METHODS =====
+    
+    async checkVoiceAvailability() {
+        try {
+            const response = await fetch('/api/voice/status');
+            const data = await response.json();
+            
+            const voiceBtn = document.getElementById('voice-btn');
+            const stopVoiceBtn = document.getElementById('stop-voice-btn');
+            
+            if (data.available) {
+                console.log('✅ Offline voice recognition available');
+                if (voiceBtn) {
+                    voiceBtn.style.opacity = '1';
+                    voiceBtn.title = data.message;
+                }
+                if (stopVoiceBtn) stopVoiceBtn.style.opacity = '1';
+            } else {
+                console.log('❌ Voice recognition not available:', data.message);
+                if (voiceBtn) {
+                    voiceBtn.style.opacity = '0.5';
+                    voiceBtn.title = data.message;
+                }
+                if (stopVoiceBtn) {
+                    stopVoiceBtn.style.opacity = '0.5';
+                    stopVoiceBtn.title = data.message;
+                }
+            }
+        } catch (error) {
+            console.error('Error checking voice availability:', error);
+        }
+    }
+    
+    async startVoiceRecognition() {
+        if (this.isListening) {
+            console.log('Already listening...');
+            return;
+        }
+        
+        // Check if it's the player's turn
+        if (this.mainMode === 'online') {
+            const myRole = this.networkManager?.role;
+            const myColor = myRole === 'P1' ? 'black' : 'white';
+            if (this.currentPlayer !== myColor) {
+                this.updateStatus("⚠️ It's not your turn!");
+                return;
+            }
+        }
+        
+        this.isListening = true;
+        this.updateVoiceButtons();
+        
+        // Update status
+        this.updateStatus("🎤 Listening (offline)... Say coordinates clearly: 'C3', 'E5'");
+        
+        try {
+            const response = await fetch('/api/voice/listen', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    language: this.voiceLanguage,
+                    timeout: 8
+                })
+            });
+            
+            const data = await response.json();
+            
+            if (data.success) {
+                console.log(`🎤 Voice move recognized (offline): ${data.notation} (${data.row}, ${data.col})`);
+                this.updateStatus(`🎤 Recognized (offline): ${data.notation}`);
+                
+                // Execute the move
+                await this.executeVoiceMove(data.row, data.col);
+            } else {
+                console.log('❌ Voice recognition failed:', data.message);
+                this.updateStatus(`❌ ${data.message}`);
+            }
+        } catch (error) {
+            console.error('Voice recognition error:', error);
+            this.updateStatus('❌ Voice recognition error - check audio permissions');
+        } finally {
+            this.isListening = false;
+            this.updateVoiceButtons();
+        }
+    }
+    
+    stopVoiceRecognition() {
+        if (!this.isListening) return;
+        
+        this.isListening = false;
+        this.updateVoiceButtons();
+        this.updateStatus("🔇 Voice recognition stopped");
+        console.log('Voice recognition stopped by user');
+    }
+    
+    updateVoiceButtons() {
+        const voiceBtn = document.getElementById('voice-btn');
+        const stopVoiceBtn = document.getElementById('stop-voice-btn');
+        
+        if (voiceBtn) {
+            if (this.isListening) {
+                voiceBtn.innerHTML = '🔴 Listening...';
+                voiceBtn.style.backgroundColor = '#ff4444';
+                voiceBtn.style.color = 'white';
+            } else {
+                voiceBtn.innerHTML = '🎤 Voix';
+                voiceBtn.style.backgroundColor = '';
+                voiceBtn.style.color = '';
+            }
+        }
+        
+        if (stopVoiceBtn) {
+            stopVoiceBtn.style.display = this.isListening ? 'inline-block' : 'none';
+        }
+    }
+    
+    async executeVoiceMove(row, col) {
+        // Simulate a click on the board
+        const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+        if (cell) {
+            // Create a fake click event
+            const fakeEvent = {
+                target: cell,
+                preventDefault: () => {},
+                stopPropagation: () => {}
+            };
+            
+            await this.handleCellClick(fakeEvent);
+        } else {
+            console.error('Cell not found for voice move:', row, col);
+            this.updateStatus('❌ Invalid move coordinates');
+        }
+    }
+    
+    updateStatus(message) {
+        const statusElement = document.getElementById('status-message') || 
+                             document.getElementById('game-status-message');
+        if (statusElement) {
+            statusElement.textContent = message;
+        }
     }
 }
 

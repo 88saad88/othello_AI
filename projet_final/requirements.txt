@@ -6,9 +6,14 @@ werkzeug==3.0.0
 # Utilities
 numpy==1.24.3
 
-# Audio processing 
-speech_recognition==3.10.0
+# Audio processing (OFFLINE - Raspberry Pi optimized)
 pyaudio==0.2.11
+
+# Voice recognition (OPTIONAL - for better accuracy)
+vosk==0.3.45
+
+# Optional: Si vous voulez garder l'option Google Speech (nécessite internet)
+# speech_recognition==3.10.0
 
 # Development et tests
 #pytest==7.4.0

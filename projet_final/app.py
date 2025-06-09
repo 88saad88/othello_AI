@@ -8,6 +8,14 @@ import random
 from flask import Flask, render_template, request, jsonify, session
 from flask_socketio import SocketIO, emit
 from src.othello_engine import GameManager, Player, OthelloBoard, EasyAI, MediumAI, HardAI
+try:
+    from src.audio import obtenir_coordonnees, transcrire_parole
+    VOICE_RECOGNITION_AVAILABLE = True
+    print("✅ Offline voice recognition loaded (Raspberry Pi optimized)")
+except ImportError as e:
+    print(f"⚠️ Voice recognition modules not available: {e}")
+    VOICE_RECOGNITION_AVAILABLE = False
+import os
 
 app = Flask(__name__)
 app.secret_key = 'your_secret_key_here'
@@ -1068,6 +1076,80 @@ def get_server_ip():
             'success': False,
             'ip': '127.0.0.1',
             'error': str(e)
+        })
+
+@app.route('/api/voice/status')
+def voice_status():
+    """Check if voice recognition is available"""
+    return jsonify({
+        'available': VOICE_RECOGNITION_AVAILABLE,
+        'mode': 'offline',
+        'message': 'Offline voice recognition ready (Raspberry Pi optimized)' if VOICE_RECOGNITION_AVAILABLE else 'Voice recognition not available - missing dependencies (pyaudio, numpy)'
+    })
+
+@app.route('/api/voice/listen', methods=['POST'])
+def voice_listen():
+    """Listen for voice command and return coordinates (OFFLINE)"""
+    if not VOICE_RECOGNITION_AVAILABLE:
+        return jsonify({
+            'success': False,
+            'message': 'Voice recognition not available - missing dependencies (pyaudio, numpy)'
+        })
+    
+    data = request.get_json()
+    language = data.get('language', 'en-US')  # Paramètre conservé pour compatibilité
+    timeout = data.get('timeout', 8)
+    
+    try:
+        # Get coordinates from offline voice recognition
+        coordinates = obtenir_coordonnees(langue=language)
+        if coordinates:
+            row, col = coordinates
+            # Convert to chess notation (A1, B2, etc.)
+            notation = chr(ord('A') + col) + str(row + 1)
+            return jsonify({
+                'success': True,
+                'row': row,
+                'col': col,
+                'notation': notation,
+                'mode': 'offline',
+                'message': f'Move recognized (offline): {notation}'
+            })
+        else:
+            return jsonify({
+                'success': False,
+                'message': 'Could not understand voice command. Try saying coordinates clearly: "C3", "E5", etc.'
+            })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'message': f'Voice recognition error: {str(e)}'
+        })
+
+@app.route('/api/voice/transcribe', methods=['POST'])
+def voice_transcribe():
+    """Simple voice transcription for debugging"""
+    if not VOICE_RECOGNITION_AVAILABLE:
+        return jsonify({
+            'success': False,
+            'message': 'Voice recognition not available'
+        })
+    
+    data = request.get_json()
+    language = data.get('language', 'en-US')
+    timeout = data.get('timeout', 5)
+    
+    try:
+        text = transcrire_parole(langue=language, timeout=timeout)
+        return jsonify({
+            'success': True if text else False,
+            'text': text,
+            'message': 'Transcription successful' if text else 'No speech detected'
+        })
+    except Exception as e:
+        return jsonify({
+            'success': False,
+            'message': f'Transcription error: {str(e)}'
         })
 
 if __name__ == '__main__':
