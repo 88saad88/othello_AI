@@ -1114,20 +1114,56 @@ class OthelloGame {
         this.renderBoard();
     }
 
-    showHint() {
+    async showHint() {
         if (this.validMoves.size === 0) return;
 
-        // Utiliser la logique de l'IA difficile pour la suggestion
-        const bestMove = this.getHardAIMove();
-        if (!bestMove) return;
+        try {
+            // ✅ Utiliser l'API serveur pour les hints au lieu de l'IA JavaScript locale
+            const response = await fetch('/api/game/hint', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    difficulty: 'hard'  // Utiliser l'IA difficile pour les hints
+                })
+            });
 
-        // Mettre en évidence le meilleur coup
-        const cell = document.querySelector(`[data-row="${bestMove.row}"][data-col="${bestMove.col}"]`);
-        if (cell) {
-            cell.classList.add('hint');
-            setTimeout(() => {
-                cell.classList.remove('hint');
-            }, 1500);
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const data = await response.json();
+
+            if (data.success && data.hint) {
+                // Convertir la notation (ex: "D3") en coordonnées
+                const col = data.hint.charCodeAt(0) - 65; // A=0, B=1, etc.
+                const row = parseInt(data.hint[1]) - 1;    // 1=0, 2=1, etc.
+
+                // Mettre en évidence le meilleur coup
+                const cell = document.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+                if (cell) {
+                    cell.classList.add('hint');
+                    setTimeout(() => {
+                        cell.classList.remove('hint');
+                    }, 1500);
+                }
+            } else {
+                console.log('Aucun hint disponible');
+            }
+        } catch (error) {
+            console.error('Erreur lors de la récupération du hint:', error);
+            // Fallback vers la méthode locale en cas d'erreur
+            const bestMove = this.getHardAIMove();
+            if (bestMove) {
+                const cell = document.querySelector(`[data-row="${bestMove.row}"][data-col="${bestMove.col}"]`);
+                if (cell) {
+                    cell.classList.add('hint');
+                    setTimeout(() => {
+                        cell.classList.remove('hint');
+                    }, 1500);
+                }
+            }
         }
     }
 

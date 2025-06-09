@@ -623,8 +623,30 @@ class GameManager:
             'message': 'Move successful' if success else 'Invalid move'
         }
     
+    def get_ai_suggestion_only(self, difficulty: str = None, player: Player = None) -> Optional[str]:
+        """Get AI move suggestion WITHOUT applying it to the board"""
+        if difficulty not in ['easy', 'medium', 'hard']:
+            return None
+        
+        if player is None:
+            player = self.board.current_player
+        
+        ai_player = None
+        if difficulty == 'easy':
+            ai_player = EasyAI()
+        elif difficulty == 'medium':
+            ai_player = MediumAI()
+        elif difficulty == 'hard':
+            ai_player = HardAI()
+        
+        if ai_player:
+            move = ai_player.get_move(self.board, player)
+            if move:
+                return move.to_notation()
+        return None
+
     def get_ai_move(self, difficulty: str = None) -> Optional[str]:
-        """Get AI move for current player"""
+        """Get AI move for current player AND apply it to the board"""
         if difficulty is None:
             # Extract difficulty from game mode
             if self.game_mode.startswith('ai-'):
@@ -646,7 +668,7 @@ class GameManager:
         if ai_player:
             move = ai_player.get_move(self.board, self.board.current_player)
             if move:
-                self.board.make_move(move.row, move.col, move.player)
+                self.board.make_move(move.row, move.col, move.player)  # APPLIQUE le coup
                 return move.to_notation()
         return None
     
