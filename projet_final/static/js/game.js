@@ -18,6 +18,9 @@ class OthelloGame {
         this.gameEnded = false;
         this.lastMoveTimestamp = null;
         
+        // AI move synchronization lock to prevent duplicate moves
+        this.isCalculatingAIMove = false;
+        
         // Get references to status elements
         this.playerRoleElement = document.getElementById('player-role');
         this.gameStatusMessageElement = document.getElementById('game-status-message');
@@ -1037,6 +1040,7 @@ class OthelloGame {
         if (this.aiInterval) clearInterval(this.aiInterval);
         this.isAIThinking = false;
         this.isNetworkAIThinking = false;
+        this.isCalculatingAIMove = false; // Reset AI calculation lock
         this.clearNetworkAITimeout();
         this.clearOpponentMonitoring();
         this.lastMoveTimestamp = null;
@@ -1838,6 +1842,14 @@ class OthelloGame {
             return;
         }
         
+        // Check if AI move calculation is already in progress
+        if (this.isCalculatingAIMove) {
+            console.log('[makeNetworkAIMove] AI move calculation already in progress, skipping to prevent duplicate moves');
+            return;
+        }
+        
+        // Set the lock to prevent simultaneous AI calculations
+        this.isCalculatingAIMove = true;
         console.log('[makeNetworkAIMove] STARTING AI CALCULATION FOR', this.currentPlayer.toUpperCase());
 
         // Save board state for potential rollback
@@ -1975,6 +1987,10 @@ class OthelloGame {
                     this.networkManager.sendMove(moveStr, playerProtocol);
                 }
             }
+        } finally {
+            // Always release the lock, even if an error occurred
+            this.isCalculatingAIMove = false;
+            console.log('[makeNetworkAIMove] AI calculation lock released');
         }
     }
 
