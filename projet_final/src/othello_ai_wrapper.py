@@ -2,6 +2,33 @@ from .othello_engine import Player, Move
 from . import othello_ai
 import traceback
 import sys
+import subprocess
+import os
+import time
+
+class CServerManager:
+    def __init__(self):
+        self.process = None
+        self.server_path = os.path.join(os.path.dirname(__file__), "othello_server")  # Adjust if needed
+
+    def start(self):
+        if self.process is None or self.process.poll() is not None:
+            self.process = subprocess.Popen([self.server_path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            print("Started C Othello server.")
+            time.sleep(1)  # Give the server a moment to start
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+            print("Stopped C Othello server.")
+
+# Singleton instance for the server manager
+c_server = CServerManager()
+c_server.start()
 
 class HardAIWrapper:
     """Python wrapper for the C implementation of HardAI"""
@@ -76,4 +103,8 @@ class HardAIWrapper:
             print(f"⚠️ Error in AI wrapper: {str(e)}")
             print(traceback.format_exc())
             self.last_error = str(e)
-            return None 
+            return None
+
+# Optionally, add a cleanup hook if you want to stop the server on exit:
+# import atexit
+# atexit.register(c_server.stop) 

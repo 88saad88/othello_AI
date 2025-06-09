@@ -34,6 +34,9 @@ tcp_server_thread = None
 # A shared game instance for network play
 network_game_manager = GameManager()
 
+C_SERVER_HOST = 'localhost'
+C_SERVER_PORT = 4321
+
 def get_game_instance():
     """Get or create a game instance for the current session"""
     session_id = session.get('session_id', 'default')
@@ -84,15 +87,12 @@ def reset_game():
 
 @app.route('/api/game/move', methods=['POST'])
 def make_move():
-    """Make a move on the board"""
     data = request.get_json()
-    notation = data.get('move')  # Format: "A1", "B2", etc.
-    player = data.get('player')  # "B" for black, "W" for white
-    
-    game = get_game_instance()
-    result = game.make_move(notation, player)
-    
-    return jsonify(result)
+    move = data['move']  # e.g., "C4"
+    player = data['player']  # "B" or "W"
+    protocol_msg = f"1|{move}|{player}"
+    response = send_to_c_server(protocol_msg)
+    return jsonify({'response': response})
 
 @app.route('/api/game/ai-move', methods=['POST'])
 def get_ai_move():
@@ -1050,6 +1050,13 @@ def get_server_ip():
             'ip': '127.0.0.1',
             'error': str(e)
         })
+
+def send_to_c_server(message):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.connect((C_SERVER_HOST, C_SERVER_PORT))
+        s.sendall((message + '\n').encode())
+        response = s.recv(1024).decode()
+        return response.strip()
 
 if __name__ == '__main__':
     socketio.run(app, debug=True, host='0.0.0.0', port=4322)
