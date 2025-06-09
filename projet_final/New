@@ -1,16 +1,44 @@
-92.168.1.171 - - [09/Jun/2025 16:45:09] "POST /api/network/start-server HTTP/1.1" 200 -
-Accepted connection from ('127.0.0.1', 48928)
-🔗 Client TCP connecté: ('127.0.0.1', 48928)
-👤 Rôle assigné au client ('127.0.0.1', 48928): P1
+(venv) aristide@aristide:~/Documents/projects6/projet_final $ python app.py 
+✅ C AI extension loaded successfully
+ * Serving Flask app 'app'
+ * Debug mode: on
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:4322
+ * Running on http://192.168.1.171:4322
+Press CTRL+C to quit
+ * Restarting with stat
+✅ C AI extension loaded successfully
+ * Debugger is active!
+ * Debugger PIN: 881-719-275
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /online/game HTTP/1.1" 200 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/css/style.css HTTP/1.1" 304 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/js/game.js HTTP/1.1" 200 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/js/ai.js HTTP/1.1" 304 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/js/network.js HTTP/1.1" 304 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/sounds/place.mp3 HTTP/1.1" 206 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/sounds/place.mp3 HTTP/1.1" 206 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/sounds/game-over.mp3 HTTP/1.1" 206 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /static/sounds/place.mp3 HTTP/1.1" 206 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /socket.io/?EIO=4&transport=polling&t=PTLKaLC HTTP/1.1" 200 -
+WebSocket client -z9BpePO0nwdvgldAAAB connected
+192.168.1.171 - - [09/Jun/2025 17:32:24] "POST /socket.io/?EIO=4&transport=polling&t=PTLKaM5&sid=va7UvBRVtRiDnIpZAAAA HTTP/1.1" 200 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /socket.io/?EIO=4&transport=polling&t=PTLKaMG&sid=va7UvBRVtRiDnIpZAAAA HTTP/1.1" 200 -
+192.168.1.171 - - [09/Jun/2025 17:32:24] "GET /socket.io/?EIO=4&transport=polling&t=PTLKaOc&sid=va7UvBRVtRiDnIpZAAAA HTTP/1.1" 200 -
+TCP Server is listening for connections...
+192.168.1.171 - - [09/Jun/2025 17:32:24] "POST /api/network/start-server HTTP/1.1" 200 -
+Accepted connection from ('127.0.0.1', 45210)
+🔗 Client TCP connecté: ('127.0.0.1', 45210)
+👤 Rôle assigné au client ('127.0.0.1', 45210): P1
 🎮 1 connexion(s) - Prêt pour l'initialisation du jeu
 ⏳ En attente du message d'initialisation explicite
-192.168.1.171 - - [09/Jun/2025 16:45:12] "GET /api/get-server-ip HTTP/1.1" 200 -
-Accepted connection from ('192.168.1.16', 50676)
-🔗 Client TCP connecté: ('192.168.1.16', 50676)
-👤 Rôle assigné au client ('192.168.1.16', 50676): P2
+192.168.1.171 - - [09/Jun/2025 17:32:27] "GET /api/get-server-ip HTTP/1.1" 200 -
+Accepted connection from ('192.168.1.16', 50656)
+🔗 Client TCP connecté: ('192.168.1.16', 50656)
+👤 Rôle assigné au client ('192.168.1.16', 50656): P2
 🎮 2 connexion(s) - Prêt pour l'initialisation du jeu
 ⏳ En attente du message d'initialisation explicite
-📨 Message reçu de ('192.168.1.16', 50676) (P2): 0
+📨 Message reçu de ('192.168.1.16', 50656) (P2): 0
 🔥 [DEBUG] Received game initialization request from P2
 🔥 [DEBUG] Current client connections: 2
 🔥 [DEBUG] Game active: False
@@ -24,56 +52,141 @@ Force-initialized network game instance
 ⚡ IA C terminée en 0.01s
 🔥 [DEBUG] AI move result: D3
 🤖 Black AI automatically played first move: D3
-📡 Diffusion du coup automatique Black aux adversaires (excluant P1): 1|D3|B
+📡 Diffusion du coup automatique Black à TOUS les clients: 1|D3|B
 🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|D3|B
-   Total clients: 2, Bridge clients: 0, Direct clients: 1
-  ✗ Client 1: EXCLUDED (sender socket)
+🔄 Broadcasting to 2 direct TCP clients (excluding sender and bridge connections): 1|D3|B
+   Total clients: 2, Bridge clients: 1, Direct clients: 1
+  → BRIDGE TCP Client 1 (127.0.0.1): 1|D3|B
   → Direct TCP Client 2 (192.168.1.16): 1|D3|B
-📨 Message reçu de ('192.168.1.16', 50676) (P2): 1|E3|W
+TCP -> Bridge -> Client: 1|D3|B
+📨 Message reçu de ('192.168.1.16', 50656) (P2): 1|C5|W
 Valid turn: W from P2 (expected: W)
-Move E3 by W successful. New turn: B
-📡 Diffusion du coup aux adversaires (excluant rôle P2): 1|E3|W
-🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|E3|W
+Move C5 by W successful. New turn: B
+📡 Diffusion du coup aux adversaires (excluant rôle P2): 1|C5|W
+🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|C5|W
    Total clients: 2, Bridge clients: 1, Direct clients: 0
-  → BRIDGE TCP Client 1 (127.0.0.1): 1|E3|W
+  → BRIDGE TCP Client 1 (127.0.0.1): 1|C5|W
   ✗ Client 2 (192.168.1.16): EXCLUDED (sender role P2)
-TCP -> Bridge -> Client: 1|E3|W
+TCP -> Bridge -> Client: 1|C5|W
+🔄 Using provided board state from client for network AI
 🚀 Hard AI: Using C implementation for maximum performance
 🚀 IA C calculation - Player requested: black
-🔥 IA C demande profondeur 20 pour 60 cases vides (le C va limiter automatiquement)
+🔍 Board state for AI - Empty cells: 59
+🔍 Current board state:
+  Row 1: ........
+  Row 2: ........
+  Row 3: ........
+  Row 4: ...WB...
+  Row 5: ..WWW...
+  Row 6: ........
+  Row 7: ........
+  Row 8: ........
+🔥 IA C demande profondeur 20 pour 59 cases vides (le C va limiter automatiquement)
 🔥 IA C va calculer (limitation RPi interne activée)
 ⚡ IA C terminée en 0.00s
-✅ IA C suggests: D3 for black
-192.168.1.171 - - [09/Jun/2025 16:45:56] "POST /api/game/ai-suggestion HTTP/1.1" 200 -
-Client -> Bridge -> TCP: 1|D3|B
-📨 Message reçu de ('127.0.0.1', 48928) (P1): 1|D3|B
+✅ IA C suggests: E6 for black
+192.168.1.171 - - [09/Jun/2025 17:32:41] "POST /api/game/ai-suggestion HTTP/1.1" 200 -
+Client -> Bridge -> TCP: 1|E6|B
+📨 Message reçu de ('127.0.0.1', 45210) (P1): 1|E6|B
 Valid turn: B from P1 (expected: B)
-Invalid move D3 by B: Invalid move
-⚠️ Erreur illegal_move #1 pour ('127.0.0.1', 48928) (P1)
-📤 Première erreur illegal_move à ('127.0.0.1', 48928) (P1): -3
+Move E6 by B successful. New turn: W
+📡 Diffusion du coup aux adversaires (excluant rôle P1): 1|E6|B
+🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|E6|B
+   Total clients: 2, Bridge clients: 0, Direct clients: 1
+  ✗ Client 1 (127.0.0.1): EXCLUDED (sender role P1)
+  → Direct TCP Client 2 (192.168.1.16): 1|E6|B
+📨 Message reçu de ('192.168.1.16', 50656) (P2): 1|F3|W
+Valid turn: W from P2 (expected: W)
+Move F3 by W successful. New turn: B
+📡 Diffusion du coup aux adversaires (excluant rôle P2): 1|F3|W
+🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|F3|W
+   Total clients: 2, Bridge clients: 1, Direct clients: 0
+  → BRIDGE TCP Client 1 (127.0.0.1): 1|F3|W
+  ✗ Client 2 (192.168.1.16): EXCLUDED (sender role P2)
+TCP -> Bridge -> Client: 1|F3|W
+🔄 Using provided board state from client for network AI
+🚀 Hard AI: Using C implementation for maximum performance
+🚀 IA C calculation - Player requested: black
+🔍 Board state for AI - Empty cells: 57
+🔍 Current board state:
+  Row 1: ........
+  Row 2: ........
+  Row 3: .....W..
+  Row 4: ...WW...
+  Row 5: ..WWB...
+  Row 6: ....B...
+  Row 7: ........
+  Row 8: ........
+🔥 IA C demande profondeur 20 pour 57 cases vides (le C va limiter automatiquement)
+🔥 IA C va calculer (limitation RPi interne activée)
+⚡ IA C terminée en 0.01s
+✅ IA C suggests: E3 for black
+192.168.1.171 - - [09/Jun/2025 17:32:42] "POST /api/game/ai-suggestion HTTP/1.1" 200 -
+Client -> Bridge -> TCP: 1|E3|B
+📨 Message reçu de ('127.0.0.1', 45210) (P1): 1|E3|B
+Valid turn: B from P1 (expected: B)
+Move E3 by B successful. New turn: W
+📡 Diffusion du coup aux adversaires (excluant rôle P1): 1|E3|B
+🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|E3|B
+   Total clients: 2, Bridge clients: 0, Direct clients: 1
+  ✗ Client 1 (127.0.0.1): EXCLUDED (sender role P1)
+  → Direct TCP Client 2 (192.168.1.16): 1|E3|B
+📨 Message reçu de ('192.168.1.16', 50656) (P2): 1|C3|W
+Valid turn: W from P2 (expected: W)
+Move C3 by W successful. New turn: B
+📡 Diffusion du coup aux adversaires (excluant rôle P2): 1|C3|W
+🔄 Broadcasting to 1 direct TCP clients (excluding sender and bridge connections): 1|C3|W
+   Total clients: 2, Bridge clients: 1, Direct clients: 0
+  → BRIDGE TCP Client 1 (127.0.0.1): 1|C3|W
+TCP -> Bridge -> Client: 1|C3|W
+  ✗ Client 2 (192.168.1.16): EXCLUDED (sender role P2)
+🔄 Using provided board state from client for network AI
+🚀 Hard AI: Using C implementation for maximum performance
+🚀 IA C calculation - Player requested: black
+🔍 Board state for AI - Empty cells: 55
+🔍 Current board state:
+  Row 1: ........
+  Row 2: ........
+  Row 3: ..W.BW..
+  Row 4: ...WB...
+  Row 5: ..WWB...
+  Row 6: ....B...
+  Row 7: ........
+  Row 8: ........
+🔥 IA C demande profondeur 20 pour 55 cases vides (le C va limiter automatiquement)
+🔥 IA C va calculer (limitation RPi interne activée)
+⚡ IA C terminée en 0.02s
+✅ IA C suggests: G3 for black
+192.168.1.171 - - [09/Jun/2025 17:32:43] "POST /api/game/ai-suggestion HTTP/1.1" 200 -
+Client -> Bridge -> TCP: 1|G3|B
+📨 Message reçu de ('127.0.0.1', 45210) (P1): 1|G3|B
+Valid turn: B from P1 (expected: B)
+Invalid move G3 by B: Invalid move
+⚠️ Erreur illegal_move #1 pour ('127.0.0.1', 45210) (P1)
+📤 Première erreur illegal_move à ('127.0.0.1', 45210) (P1): -3
 TCP -> Bridge -> Client: -3
+🔄 Using provided board state from client for network AI
 🚀 Hard AI: Using C implementation for maximum performance
 🚀 IA C calculation - Player requested: black
-🔥 IA C demande profondeur 20 pour 60 cases vides (le C va limiter automatiquement)
+🔍 Board state for AI - Empty cells: 55
+🔍 Current board state:
+  Row 1: ........
+  Row 2: ........
+  Row 3: ..W.BW..
+  Row 4: ...WB...
+  Row 5: ..WWB...
+  Row 6: ....B...
+  Row 7: ........
+  Row 8: ........
+🔥 IA C demande profondeur 20 pour 55 cases vides (le C va limiter automatiquement)
 🔥 IA C va calculer (limitation RPi interne activée)
 ⚡ IA C terminée en 0.00s
-✅ IA C suggests: D3 for black
-192.168.1.171 - - [09/Jun/2025 16:45:57] "POST /api/game/ai-suggestion HTTP/1.1" 200 -
-Client -> Bridge -> TCP: 1|D3|B
-📨 Message reçu de ('127.0.0.1', 48928) (P1): 1|D3|B
+✅ IA C suggests: G3 for black
+192.168.1.171 - - [09/Jun/2025 17:32:44] "POST /api/game/ai-suggestion HTTP/1.1" 200 -
+Client -> Bridge -> TCP: 1|G3|B
+📨 Message reçu de ('127.0.0.1', 45210) (P1): 1|G3|B
 Valid turn: B from P1 (expected: B)
-Invalid move D3 by B: Invalid move
-⚠️ Erreur illegal_move #2 pour ('127.0.0.1', 48928) (P1)
-💥 2 erreurs illegal_move - abandon automatique pour ('127.0.0.1', 48928) (P1)
+Invalid move G3 by B: Invalid move
+⚠️ Erreur illegal_move #2 pour ('127.0.0.1', 45210) (P1)
+💥 2 erreurs illegal_move - abandon automatique pour ('127.0.0.1', 45210) (P1)
 TCP -> Bridge -> Client: -7
-📨 Message reçu de ('192.168.1.16', 50676) (P2): 1|C5|W
-Wrong turn! Expected B, got W from P2
-⚠️ Erreur illegal_move #1 pour ('192.168.1.16', 50676) (P2)
-📤 Première erreur illegal_move à ('192.168.1.16', 50676) (P2): -3
-📨 Message reçu de ('192.168.1.16', 50676) (P2): 1|E3|W
-Wrong turn! Expected B, got W from P2
-⚠️ Erreur illegal_move #2 pour ('192.168.1.16', 50676) (P2)
-💥 2 erreurs illegal_move - abandon automatique pour ('192.168.1.16', 50676) (P2)
-^C(venv) aristide@aristide:~/Documents/projects6/projet_final $ 
-(venv) aristide@aristide:~/Documents/projects6/projet_final $ 
-
