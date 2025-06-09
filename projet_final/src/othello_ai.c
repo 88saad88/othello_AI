@@ -13,10 +13,10 @@
 #define BOARD_SIZE 8
 #define MAX_MOVES 32
 #define TT_SIZE 262144      // 2MB transposition table (2^18) - RPi4 friendly
-#define MAX_SEARCH_DEPTH 30 // Increased for better performance on RPi4
-#define DEFAULT_TIME_MS 4000
+#define MAX_SEARCH_DEPTH 25 // Moderate increase for RPi4
+#define DEFAULT_TIME_MS 3500
 #define INFINITY_SCORE 1000000
-#define WLD_THRESHOLD 20    // Increased perfect solving threshold
+#define WLD_THRESHOLD 18    // Moderate perfect solving threshold
 #define NUM_THREADS 2       // RPi4 has 4 cores, use 2 for stability
 #define PATTERN_SIZE 8      // Reduced pattern recognition
 
@@ -343,9 +343,9 @@ static void set_ultimate_config(void) {
     ultimate_ai.config.weights.frontier_discs = 8;        // Frontier evaluation
     ultimate_ai.config.weights.internal_stability = 15;   // Internal pieces
     
-    // RPi4-optimized search parameters (increased for better performance)
-    ultimate_ai.config.search.min_depth = 10;             // Increased minimum depth
-    ultimate_ai.config.search.max_depth = 26;             // Increased maximum depth
+    // RPi4-optimized search parameters (moderate increase)
+    ultimate_ai.config.search.min_depth = 9;              // Moderate increase (+1)
+    ultimate_ai.config.search.max_depth = 22;             // Moderate increase (+2)
     ultimate_ai.config.search.wld_depth = WLD_THRESHOLD;   // Perfect solving threshold
     ultimate_ai.config.search.time_limit_ms = DEFAULT_TIME_MS;
     ultimate_ai.config.search.aspiration_window = 20;     // Aspiration search
@@ -1170,13 +1170,13 @@ static UltimateMove ultimate_find_best_move(const UltimateBitBoard* board, Piece
     
     int max_depth = ultimate_ai.config.search.max_depth;
     
-    // Aggressive adaptive depth for better RPi4 performance
-    if (move_count <= 3) max_depth += 4;        // +4 si très peu de choix
+    // Moderate adaptive depth for balanced RPi4 performance
+    if (move_count <= 3) max_depth += 3;        // +3 si très peu de choix
     if (move_count <= 5) max_depth += 2;        // +2 si choix limités
-    if (board->empty_count <= 25) max_depth += 2;  // +2 dès mid-game
-    if (board->empty_count <= 18) max_depth += 4;  // +4 en late game
-    if (board->empty_count <= 12) max_depth += 6;  // +6 en endgame
-    if (board->empty_count <= 8) max_depth = 40;   // Résolution complète
+    if (board->empty_count <= 20) max_depth += 2;  // +2 en mid-game
+    if (board->empty_count <= 15) max_depth += 3;  // +3 en late game
+    if (board->empty_count <= 10) max_depth += 4;  // +4 en endgame
+    if (board->empty_count <= 8) max_depth = 32;   // Résolution modérée
     
     // Iterative deepening with aspiration windows
     for (int depth = ultimate_ai.config.search.min_depth; depth <= max_depth; depth++) {
