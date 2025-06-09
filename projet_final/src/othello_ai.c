@@ -1170,10 +1170,10 @@ static UltimateMove ultimate_find_best_move(const UltimateBitBoard* board, Piece
     
     int max_depth = ultimate_ai.config.search.max_depth;
     
-    // Moderate adaptive depth for balanced RPi4 performance
-    if (move_count <= 3) max_depth += 3;        // +3 si très peu de choix
-    if (move_count <= 5) max_depth += 2;        // +2 si choix limités
-    if (board->empty_count <= 20) max_depth += 2;  // +2 en mid-game
+    // Optimized adaptive depth - plus en early game, moins en mid game
+    if (move_count <= 3) max_depth += 4;        // +4 si très peu de choix (early game critique)
+    if (move_count <= 5) max_depth += 3;        // +3 si choix limités (early game)
+    if (board->empty_count <= 25) max_depth += 1;  // +1 en mid-game (réduit pour éviter timeout)
     if (board->empty_count <= 15) max_depth += 3;  // +3 en late game
     if (board->empty_count <= 10) max_depth += 4;  // +4 en endgame
     if (board->empty_count <= 8) max_depth = 32;   // Résolution modérée
