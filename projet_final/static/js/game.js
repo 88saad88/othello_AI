@@ -1458,6 +1458,9 @@ class OthelloGame {
             if (myPlayerProtocol && normalizedPlayer === myPlayerProtocol) {
                 console.log(`[Game Event] ✅ FILTERING OWN MOVE: ${move} by ${normalizedPlayer} (My role: ${myPlayerProtocol})`);
                 console.log(`[Game Event] Filter details - NetworkManager role: ${this.networkManager?.role}, isServer: ${this.isServer}, mainMode: ${this.mainMode}`);
+                
+                // Double-check: Log current board state to verify filtering is working correctly
+                console.log(`[Game Event] Board state after filtering own move - occupied cells: ${this.board.flat().filter(cell => cell !== null).length}`);
                 return; // Don't process our own moves
             }
 
@@ -1505,15 +1508,34 @@ class OthelloGame {
             const col = move.charCodeAt(0) - 65; // A=0, B=1, etc.
             const row = parseInt(move[1]) - 1;    // 1=0, 2=1, etc.
             
+            // Validate coordinates are within board bounds
+            if (row < 0 || row >= 8 || col < 0 || col >= 8) {
+                console.error(`[Game Event] Invalid move coordinates: ${move} -> (${row}, ${col})`);
+                return;
+            }
+            
+            // Log board state before applying move
+            const beforeCells = this.board.flat().filter(cell => cell !== null).length;
+            console.log(`[Game Event] Board state before applying ${move}: ${beforeCells} occupied cells`);
+            
+            // Check if cell is already occupied (should not happen if server validated)
+            if (this.board[row][col] !== null) {
+                console.warn(`[Game Event] Warning: Cell ${move} already occupied by ${this.board[row][col]}, but server says it's valid. Proceeding.`);
+            }
+            
             // Apply the move since server validated it
             this.board[row][col] = moveColor;
             
             // Get pieces to flip for the move
             const flips = this.getPiecesToFlipForColor(row, col, moveColor);
+            console.log(`[Game Event] Flipping ${flips.length} pieces for ${move}`);
             for (const [flipRow, flipCol] of flips) {
                 this.board[flipRow][flipCol] = moveColor;
             }
             
+            // Log board state after applying move
+            const afterCells = this.board.flat().filter(cell => cell !== null).length;
+            console.log(`[Game Event] Board state after applying ${move}: ${afterCells} occupied cells (+${afterCells - beforeCells})`);
             console.log(`[Game Event] Successfully applied move ${move} for ${moveColorDisplay}`);
         }
 
@@ -1739,6 +1761,18 @@ class OthelloGame {
             console.log(`🚀 IA vs IA: Calcul du coup avec l'IA C pour ${this.currentPlayer}`);
             
             // Appeler l'endpoint Flask pour obtenir une suggestion de son serveur local
+            // Ensure consistent board state format
+            const currentBoardState = [];
+            for (let r = 0; r < 8; r++) {
+                currentBoardState[r] = [];
+                for (let c = 0; c < 8; c++) {
+                    currentBoardState[r][c] = this.board[r][c] || null;
+                }
+            }
+            
+            console.log('[runAIVsAIGame] Sending current board state to AI endpoint');
+            console.log('[runAIVsAIGame] Board state being sent:', currentBoardState);
+            
             const response = await fetch('/api/game/ai-suggestion', {
                 method: 'POST',
                 headers: {
@@ -1746,7 +1780,7 @@ class OthelloGame {
                 },
                 body: JSON.stringify({
                     difficulty: 'hard',
-                    board_state: this.board,
+                    board_state: currentBoardState,
                     current_player: this.currentPlayer
                 })
             });
@@ -2000,6 +2034,15 @@ class OthelloGame {
                     const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
                     const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
                     
+                    // Validate the move before applying
+                    if (this.board[row][col] !== null) {
+                        console.error(`[makeNetworkAIMove] ERROR: Trying to apply move ${moveStr} to already occupied cell! Current: ${this.board[row][col]}`);
+                        console.error(`[makeNetworkAIMove] Board state:`, this.board);
+                        return; // Don't apply invalid move
+                    }
+                    
+                    console.log(`[makeNetworkAIMove] Applying AI move ${moveStr} to empty cell (${row}, ${col})`);
+                    
                     // Apply move to local board
                     this.board[row][col] = this.currentPlayer;
                     
@@ -2046,6 +2089,12 @@ class OthelloGame {
                         const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
                         const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
                         
+                        // Validate the move before applying
+                        if (this.board[row][col] !== null) {
+                            console.error(`[makeNetworkAIMove] ERROR: Trying to apply fallback move ${moveStr} to already occupied cell! Current: ${this.board[row][col]}`);
+                            return;
+                        }
+                        
                         // Apply move to local board
                         this.board[row][col] = this.currentPlayer;
                         
@@ -2089,6 +2138,12 @@ class OthelloGame {
                     // Apply the move locally before sending
                     const col = moveStr.charCodeAt(0) - 65; // A=0, B=1, etc.
                     const row = parseInt(moveStr[1]) - 1;    // 1=0, 2=1, etc.
+                    
+                    // Validate the move before applying
+                    if (this.board[row][col] !== null) {
+                        console.error(`[makeNetworkAIMove] ERROR: Trying to apply error fallback move ${moveStr} to already occupied cell! Current: ${this.board[row][col]}`);
+                        return;
+                    }
                     
                     // Apply move to local board
                     this.board[row][col] = this.currentPlayer;
